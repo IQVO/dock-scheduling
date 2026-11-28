@@ -1,0 +1,671 @@
+# Interactions of dock-scheduling (STANDARD.md Part B): every call this
+# context MAKES (technology + operation + business) and every event it
+# consumes (subscriptions).
+#
+# Outbound rest / mcp / a2a interactions: NONE. Hard rule 4 / ADR 0003: no live
+# lookup into a sibling context; doors, ASNs, CPT cutoffs and yard facts are
+# event-fed local copies. The only HTTP client, cmd/sweep, calls this
+# service's own API (POST /no-show-sweeps), which is an inbound trigger here.
+# The only invocation technology this context uses is event.publish, through
+# the transactional outbox drained by the relay (inline in cmd/api, or cmd/relay):
+# every fact goes to warehouse.dock-scheduling.events and/or
+# warehouse.dock-scheduling.analytics (ADR 0004, ADR 0006).
+#
+# Use cases: internal/application/usecases declares ONE Go type that hosts them,
+# `Service`; each use case is a method of it, named in the entry id, the
+# comment and the purpose. useCase therefore reads `Service` everywhere.
+#
+# There is no A2A service in this context. cmd/mcp exists in the release (ADR 0007, 0012: 14 tools, writes
+# L3) but is NOT deployed in the cluster the builder reads (MCP 0 tools), so mcp triggers cannot resolve
+# and are omitted; only the REST triggers are declared.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+  # --- BookAppointment
+  - id: book-appointment-publish-dock-appointment-booked
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked }
+    business:
+      capability: dock.appointment
+      process: appointment-booking
+      useCase: Service   # method BookAppointment
+      triggers:
+        - { kind: api, via: rest, ref: bookAppointment, actor: human:dock-planner }
+      purpose: "Announce a door window booked for one carrier visit and one trailer, with its site arrival tolerance."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: book-appointment-publish-dock-appointment-booked-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked }
+    business:
+      capability: dock.appointment
+      process: appointment-booking
+      useCase: Service   # method BookAppointment
+      triggers:
+        - { kind: api, via: rest, ref: bookAppointment, actor: human:dock-planner }
+      purpose: "Analytics copy of DockAppointmentBooked for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RescheduleAppointment
+  - id: reschedule-appointment-publish-dock-appointment-rescheduled
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled }
+    business:
+      capability: dock.appointment
+      process: appointment-rescheduling
+      useCase: Service   # method RescheduleAppointment
+      triggers:
+        - { kind: api, via: rest, ref: rescheduleAppointment, actor: human:dock-planner }
+      purpose: "Announce that a BOOKED appointment moved to another window and/or door."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reschedule-appointment-publish-dock-appointment-rescheduled-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled }
+    business:
+      capability: dock.appointment
+      process: appointment-rescheduling
+      useCase: Service   # method RescheduleAppointment
+      triggers:
+        - { kind: api, via: rest, ref: rescheduleAppointment, actor: human:dock-planner }
+      purpose: "Analytics copy of DockAppointmentRescheduled for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- CancelAppointment
+  - id: cancel-appointment-publish-dock-appointment-cancelled
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method CancelAppointment
+      triggers:
+        - { kind: api, via: rest, ref: cancelAppointment, actor: human:dock-planner }
+      purpose: "Announce that an appointment was cancelled by an operator or agent, with its reason."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: cancel-appointment-publish-dock-appointment-cancelled-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method CancelAppointment
+      triggers:
+        - { kind: api, via: rest, ref: cancelAppointment, actor: human:dock-planner }
+      purpose: "Analytics copy of DockAppointmentCancelled for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConsumeAsnCancelled
+  - id: cancel-when-all-asns-cancelled-publish-dock-appointment-cancelled
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method ConsumeAsnCancelled
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.asn.ASNCancelled, actor: system }
+      purpose: "Announce that a BOOKED inbound appointment was cancelled because every ASN it covers is CANCELLED (CancelWhenAllAsnsCancelled)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: cancel-when-all-asns-cancelled-publish-dock-appointment-cancelled-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method ConsumeAsnCancelled
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.asn.ASNCancelled, actor: system }
+      purpose: "Analytics copy of DockAppointmentCancelled for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConsumeVisitRejected
+  - id: cancel-on-visit-rejected-publish-dock-appointment-cancelled
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method ConsumeVisitRejected
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.yardvisit.VisitRejected, actor: system }
+      purpose: "Announce that a BOOKED appointment was cancelled because yard-management turned the visit away at the gate (CancelOnVisitRejected)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: cancel-on-visit-rejected-publish-dock-appointment-cancelled-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled }
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCase: Service   # method ConsumeVisitRejected
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.yardvisit.VisitRejected, actor: system }
+      purpose: "Analytics copy of DockAppointmentCancelled for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RunNoShowSweep
+  - id: run-no-show-sweep-publish-dock-appointment-no-show
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentNoShow }
+    business:
+      capability: dock.appointment
+      process: no-show-detection
+      useCase: Service   # method RunNoShowSweep
+      triggers:
+        - { kind: api, via: rest, ref: runNoShowSweep, actor: system }
+        - { kind: schedule, ref: NoShowSweep, actor: system }
+      purpose: "Announce the terminal no-show of a BOOKED appointment whose window end plus the site no-show grace has passed."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: run-no-show-sweep-publish-dock-appointment-no-show-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentNoShow }
+    business:
+      capability: dock.appointment
+      process: no-show-detection
+      useCase: Service   # method RunNoShowSweep
+      triggers:
+        - { kind: api, via: rest, ref: runNoShowSweep, actor: system }
+        - { kind: schedule, ref: NoShowSweep, actor: system }
+      purpose: "Analytics copy of DockAppointmentNoShow for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReportEta
+  - id: report-eta-publish-dock-appointment-at-risk-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentAtRisk }
+    business:
+      capability: dock.appointment
+      process: arrival-risk-monitoring
+      useCase: Service   # method ReportEta
+      triggers:
+        - { kind: api, via: rest, ref: reportEta, actor: human:dock-planner }
+      purpose: "Analytics copy of DockAppointmentAtRisk for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConsumeTrailerDocked
+  - id: door-reassignment-on-trailer-docked-publish-dock-appointment-door-reassigned
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentDoorReassigned }
+    business:
+      capability: dock.appointment
+      process: door-reassignment
+      useCase: Service   # method ConsumeTrailerDocked
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDocked, actor: system }
+      purpose: "Announce that the appointment moved to the door the trailer actually docked at, window unchanged (ActualDoorWins, ADR 0010)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: door-reassignment-on-trailer-docked-publish-dock-appointment-door-reassigned-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentDoorReassigned }
+    business:
+      capability: dock.appointment
+      process: door-reassignment
+      useCase: Service   # method ConsumeTrailerDocked
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDocked, actor: system }
+      purpose: "Analytics copy of DockAppointmentDoorReassigned for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: door-reassignment-on-trailer-docked-publish-dock-appointment-at-risk-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentAtRisk }
+    business:
+      capability: dock.appointment
+      process: door-reassignment
+      useCase: Service   # method ConsumeTrailerDocked
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerDocked, actor: system }
+      purpose: "Analytics copy of DockAppointmentAtRisk for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConsumeVisitCheckedIn
+  - id: arrival-from-gate-publish-dock-appointment-checked-in-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCheckedIn }
+    business:
+      capability: dock.appointment
+      process: arrival-tracking
+      useCase: Service   # method ConsumeVisitCheckedIn
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.yardvisit.VisitCheckedIn, actor: system }
+      purpose: "Analytics copy of DockAppointmentCheckedIn for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ConsumeTrailerUndocked
+  - id: complete-on-door-release-publish-dock-appointment-completed-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCompleted }
+    business:
+      capability: dock.appointment
+      process: appointment-completion
+      useCase: Service   # method ConsumeTrailerUndocked
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.yard-management.trailer.TrailerUndocked, actor: system }
+      purpose: "Analytics copy of DockAppointmentCompleted for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- DeclareOperatingHours
+  - id: declare-operating-hours-publish-door-operating-hours-declared-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockcalendar.DoorOperatingHoursDeclared }
+    business:
+      capability: dock.calendar
+      process: door-operating-hours
+      useCase: Service   # method DeclareOperatingHours
+      triggers:
+        - { kind: api, via: rest, ref: declareOperatingHours, actor: human:dock-planner }
+      purpose: "Analytics copy of DoorOperatingHoursDeclared for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ScheduleDoorClosure
+  - id: schedule-door-closure-publish-door-closure-scheduled
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockcalendar.DoorClosureScheduled }
+    business:
+      capability: dock.calendar
+      process: door-closure
+      useCase: Service   # method ScheduleDoorClosure
+      triggers:
+        - { kind: api, via: rest, ref: scheduleDoorClosure, actor: human:dock-planner }
+      purpose: "Announce a door closed for a period, so no appointment can be booked in it."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: schedule-door-closure-publish-door-closure-scheduled-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockcalendar.DoorClosureScheduled }
+    business:
+      capability: dock.calendar
+      process: door-closure
+      useCase: Service   # method ScheduleDoorClosure
+      triggers:
+        - { kind: api, via: rest, ref: scheduleDoorClosure, actor: human:dock-planner }
+      purpose: "Analytics copy of DoorClosureScheduled for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- LiftDoorClosure
+  - id: lift-door-closure-publish-door-closure-lifted
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.dockcalendar.DoorClosureLifted }
+    business:
+      capability: dock.calendar
+      process: door-closure
+      useCase: Service   # method LiftDoorClosure
+      triggers:
+        - { kind: api, via: rest, ref: liftDoorClosure, actor: human:dock-planner }
+      purpose: "Announce that a door closure was lifted and the door is bookable again."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: lift-door-closure-publish-door-closure-lifted-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.dockcalendar.DoorClosureLifted }
+    business:
+      capability: dock.calendar
+      process: door-closure
+      useCase: Service   # method LiftDoorClosure
+      triggers:
+        - { kind: api, via: rest, ref: liftDoorClosure, actor: human:dock-planner }
+      purpose: "Analytics copy of DoorClosureLifted for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- RegisterCarrier
+  - id: register-carrier-publish-carrier-registered
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-registration
+      useCase: Service   # method RegisterCarrier
+      triggers:
+        - { kind: api, via: rest, ref: registerCarrier, actor: human:dock-planner }
+      purpose: "Announce the whole carrier snapshot (SCAC, name, USDOT, MC, status) after a first registration."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: register-carrier-publish-carrier-registered-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-registration
+      useCase: Service   # method RegisterCarrier
+      triggers:
+        - { kind: api, via: rest, ref: registerCarrier, actor: human:dock-planner }
+      purpose: "Analytics copy of CarrierRegistered for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- UpdateCarrier
+  - id: update-carrier-publish-carrier-registered
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-registration
+      useCase: Service   # method UpdateCarrier
+      triggers:
+        - { kind: api, via: rest, ref: updateCarrier, actor: human:dock-planner }
+      purpose: "Announce the whole carrier snapshot after a change of name, USDOT or MC."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: update-carrier-publish-carrier-registered-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.carrier.CarrierRegistered }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-registration
+      useCase: Service   # method UpdateCarrier
+      triggers:
+        - { kind: api, via: rest, ref: updateCarrier, actor: human:dock-planner }
+      purpose: "Analytics copy of CarrierRegistered for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- SuspendCarrier
+  - id: suspend-carrier-publish-carrier-suspended
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-suspension
+      useCase: Service   # method SuspendCarrier
+      triggers:
+        - { kind: api, via: rest, ref: suspendCarrier, actor: human:dock-planner }
+      purpose: "Announce that a carrier is suspended, with the reason: bookings naming its SCAC are refused until reinstated."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: suspend-carrier-publish-carrier-suspended-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-suspension
+      useCase: Service   # method SuspendCarrier
+      triggers:
+        - { kind: api, via: rest, ref: suspendCarrier, actor: human:dock-planner }
+      purpose: "Analytics copy of CarrierSuspended for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- ReinstateCarrier
+  - id: reinstate-carrier-publish-carrier-reinstated
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingEvents
+      effect: write
+      event: { channel: warehouse.dock-scheduling.events, type: com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-suspension
+      useCase: Service   # method ReinstateCarrier
+      triggers:
+        - { kind: api, via: rest, ref: reinstateCarrier, actor: human:dock-planner }
+      purpose: "Announce that a suspended carrier may take door windows again."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reinstate-carrier-publish-carrier-reinstated-analytics
+    technology: event.publish
+    operation:
+      asset: dock-scheduling/asyncapi
+      id: receiveDockSchedulingAnalytics
+      effect: write
+      event: { channel: warehouse.dock-scheduling.analytics, type: com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated }
+    business:
+      capability: dock.carrier-registry
+      process: carrier-suspension
+      useCase: Service   # method ReinstateCarrier
+      triggers:
+        - { kind: api, via: rest, ref: reinstateCarrier, actor: human:dock-planner }
+      purpose: "Analytics copy of CarrierReinstated for the projector's schedule-adherence read model."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+subscriptions:
+  - id: consume-facility-layout-door-copy
+    operation:
+      asset: facility-layout/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/facility-layout.asyncapi.yaml
+      id: onFacilityEvent
+      consumerOperation: consumeFacilityEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.facility.events
+        types:
+          - com.warehouse.wms.facility-layout.zone.ZoneRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned
+    business:
+      capability: dock.door-registry
+      process: door-copy-maintenance
+      projection: DoorView
+      purpose: "Keep the local copy of doors (Dock slots with dockFlow and optional GLN) and of the zone-to-site mapping that every booking is checked against (ADR 0003)."
+  - id: consume-inbound-receiving-asn-registered
+    operation:
+      asset: inbound-receiving/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/inbound-receiving.asyncapi.yaml
+      id: receiveInboundReceivingEvents
+      consumerOperation: consumeInboundReceivingEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.inbound-receiving.events
+        types:
+          - com.warehouse.wms.inbound-receiving.asn.ASNRegistered
+    business:
+      capability: dock.asn-reference
+      process: asn-copy-maintenance
+      projection: AsnView
+      purpose: "Keep the local copy of ASNs that an INBOUND booking must cover."
+  - id: consume-inbound-receiving-asn-cancelled
+    operation:
+      asset: inbound-receiving/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/inbound-receiving.asyncapi.yaml
+      id: receiveInboundReceivingEvents
+      consumerOperation: consumeInboundReceivingEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.inbound-receiving.events
+        types:
+          - com.warehouse.wms.inbound-receiving.asn.ASNCancelled
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCases: [Service]   # method ConsumeAsnCancelled
+      purpose: "Mark the ASN CANCELLED in the local copy (sticky) and cancel a BOOKED appointment once every ASN it covers is cancelled (CancelWhenAllAsnsCancelled)."
+  - id: consume-process-path-management-cpt-schedule
+    operation:
+      asset: process-path-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/process-path-management.asyncapi.yaml
+      id: publishProcessPathEvents
+      consumerOperation: consumeProcessPathEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.process-path-management.events
+        types:
+          - com.warehouse.wes.process-path-management.cptschedule.CPTScheduleChanged
+    business:
+      capability: dock.cpt-reference
+      process: cpt-copy-maintenance
+      projection: CutoffView
+      purpose: "Replace the local copy of the site's carrier pick-up cutoffs that an OUTBOUND booking may name by cpt_id; no appointment is created from it."
+  - id: consume-yard-management-visit-checked-in
+    operation:
+      asset: yard-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/yard-management.asyncapi.yaml
+      id: publishYardManagementEvents
+      consumerOperation: consumeYardEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.yard-management.events
+        types:
+          - com.warehouse.wms.yard-management.yardvisit.VisitCheckedIn
+    business:
+      capability: dock.appointment
+      process: arrival-tracking
+      useCases: [Service]   # method ConsumeVisitCheckedIn
+      purpose: "Apply the gate arrival to the BOOKED appointment (ArrivalFromGate)."
+  - id: consume-yard-management-visit-rejected
+    operation:
+      asset: yard-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/yard-management.asyncapi.yaml
+      id: publishYardManagementEvents
+      consumerOperation: consumeYardEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.yard-management.events
+        types:
+          - com.warehouse.wms.yard-management.yardvisit.VisitRejected
+    business:
+      capability: dock.appointment
+      process: appointment-cancellation
+      useCases: [Service]   # method ConsumeVisitRejected
+      purpose: "Cancel the BOOKED appointment of a visit rejected at the gate (CancelOnVisitRejected)."
+  - id: consume-yard-management-trailer-docked
+    operation:
+      asset: yard-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/yard-management.asyncapi.yaml
+      id: publishYardManagementEvents
+      consumerOperation: consumeYardEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.yard-management.events
+        types:
+          - com.warehouse.wms.yard-management.trailer.TrailerDocked
+    business:
+      capability: dock.appointment
+      process: door-reassignment
+      useCases: [Service]   # method ConsumeTrailerDocked
+      purpose: "Move the appointment to the door the trailer actually docked at and flag overlapped appointments at risk (ActualDoorWins)."
+  - id: consume-yard-management-trailer-undocked
+    operation:
+      asset: yard-management/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/yard-management.asyncapi.yaml
+      id: publishYardManagementEvents
+      consumerOperation: consumeYardEvents   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.yard-management.events
+        types:
+          - com.warehouse.wms.yard-management.trailer.TrailerUndocked
+    business:
+      capability: dock.appointment
+      process: appointment-completion
+      useCases: [Service]   # method ConsumeTrailerUndocked
+      purpose: "Complete the appointment when its door is released (CompleteOnDoorRelease)."
