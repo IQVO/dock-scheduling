@@ -62,7 +62,7 @@ func render(t *testing.T, v any, err error) map[string]any {
 
 func appointment(t *testing.T, e dockappointment.Event, l outbox.GLNLookup) map[string]any {
 	t.Helper()
-	v, err := outbox.AppointmentFactData(e, l)
+	v, err := outbox.AppointmentFactData(e, l, nil)
 	return render(t, v, err)
 }
 
@@ -150,7 +150,7 @@ func TestADoorWithoutAGLNOrAnUnknownDoorOmitsTheReadPoint(t *testing.T) {
 // The byte-identity promise: a fact with no standard meaning and no GLN is the
 // very JSON it was before the fields existed (no key, not even null).
 func TestAFactWithNothingToAddIsByteIdenticalToTheOldPayload(t *testing.T) {
-	v, err := outbox.AppointmentFactData(dockappointment.CancelledEvent{Header: header(shared.Inbound), DoorCode: doorA, Reason: dockappointment.CarrierRequest}, noGLN)
+	v, err := outbox.AppointmentFactData(dockappointment.CancelledEvent{Header: header(shared.Inbound), DoorCode: doorA, Reason: dockappointment.CarrierRequest}, noGLN, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,13 +171,13 @@ func noGLN(string) (string, error) { return "", nil }
 func TestALookupFailureFailsTheFactNotTheField(t *testing.T) {
 	boom := errors.New("db down")
 	_, err := outbox.AppointmentFactData(dockappointment.CancelledEvent{Header: header(shared.Inbound), DoorCode: doorA},
-		func(string) (string, error) { return "", boom })
+		func(string) (string, error) { return "", boom }, nil)
 	if !errors.Is(err, boom) || !strings.Contains(err.Error(), doorA) {
 		t.Fatalf("err = %v, want the lookup error naming the door", err)
 	}
 	// An empty door code is never looked up.
 	called := false
-	_, err = outbox.AppointmentFactData(dockappointment.CancelledEvent{Header: header(shared.Inbound)}, func(string) (string, error) { called = true; return "", nil })
+	_, err = outbox.AppointmentFactData(dockappointment.CancelledEvent{Header: header(shared.Inbound)}, func(string) (string, error) { called = true; return "", nil }, nil)
 	if err != nil || called {
 		t.Fatalf("a fact with no door must not query a GLN (err %v, called %v)", err, called)
 	}

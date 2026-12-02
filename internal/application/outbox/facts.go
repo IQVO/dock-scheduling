@@ -38,6 +38,18 @@ func list(s []string) []string {
 	return s
 }
 
+// InitiatedBy is the optional `initiated_by` object of a fact an agent write
+// raised (fleet rule agent-authority; ADR 0007 follow-up, ADR 0016): which
+// agent surface made the change and the attribution labels its caller
+// supplied. REST writes, policies and sweeps carry none, and the field is
+// omitted from their data, so their payloads are byte-identical to before.
+type InitiatedBy struct {
+	Via        string `json:"via"`
+	ProposalID string `json:"proposal_id,omitempty"`
+	ApprovedBy string `json:"approved_by,omitempty"`
+	AgentID    string `json:"agent_id,omitempty"`
+}
+
 // GLNLookup resolves the GS1 GLN of a door code from the local copy of
 // facility-layout's doors (ADR 0003, ADR 0013): "" when the door is unknown or
 // has no GLN. It runs where the outbox row is built, in the same transaction,
@@ -73,8 +85,12 @@ func standardOf(event string, flow shared.Direction, door string, gln GLNLookup)
 // standard fields of ADR 0013. The read point is the door where the fact
 // happened (the new door for a reschedule or a reassignment). The domain raises
 // exactly the eight facts below; anything else is a programming error, not a
-// runtime condition. gln may be nil (no GLN is ever published then).
-func AppointmentFactData(e dockappointment.Event, gln GLNLookup) (any, error) {
+// runtime condition. gln may be nil (no GLN is ever published then). by is
+// the attribution of an agent write (nil for REST and policies); it is carried
+// by the five facts an agent write can raise (Booked, Rescheduled, Cancelled,
+// NoShow, AtRisk); the arrival, door and completion facts are yard policies
+// and never agent-initiated.
+func AppointmentFactData(e dockappointment.Event, gln GLNLookup, by *InitiatedBy) (any, error) {
 	switch f := e.(type) {
 	case dockappointment.BookedEvent:
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
@@ -83,7 +99,7 @@ func AppointmentFactData(e dockappointment.Event, gln GLNLookup) (any, error) {
 			CarrierSCAC: Nullable(f.CarrierSCAC), WindowStart: f.WindowStart.UTC(), WindowEnd: f.WindowEnd.UTC(),
 			ASNNumbers: list(f.ASNNumbers), CPTID: Nullable(f.CPTID), ShipmentRefs: list(f.ShipmentRefs),
 			ExpectedSealNumber: Nullable(f.ExpectedSeal), ArrivalToleranceMinutes: f.ToleranceMinutes, Provenance: string(f.Provenance),
-			Version: f.AppointmentVersion(), standardFields: std,
+			Version: f.AppointmentVersion(), InitiatedBy: by, standardFields: std,
 		}, err
 	case dockappointment.RescheduledEvent:
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
@@ -91,16 +107,16 @@ func AppointmentFactData(e dockappointment.Event, gln GLNLookup) (any, error) {
 			AppointmentID: f.AppointmentID(), SiteID: f.SiteID(), DoorCode: f.DoorCode, PreviousDoorCode: f.PreviousDoorCode,
 			WindowStart: f.WindowStart.UTC(), WindowEnd: f.WindowEnd.UTC(),
 			PreviousWindowStart: f.PreviousWindowStart.UTC(), PreviousWindowEnd: f.PreviousWindowEnd.UTC(),
-			ArrivalToleranceMinutes: f.ToleranceMinutes, Version: f.AppointmentVersion(), standardFields: std,
+			ArrivalToleranceMinutes: f.ToleranceMinutes, Version: f.AppointmentVersion(), InitiatedBy: by, standardFields: std,
 		}, err
 	case dockappointment.CancelledEvent:
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
-		return cancelledData{AppointmentID: f.AppointmentID(), SiteID: f.SiteID(), DoorCode: f.DoorCode, Reason: string(f.Reason), Version: f.AppointmentVersion(), standardFields: std}, err
+		return cancelledData{AppointmentID: f.AppointmentID(), SiteID: f.SiteID(), DoorCode: f.DoorCode, Reason: string(f.Reason), Version: f.AppointmentVersion(), InitiatedBy: by, standardFields: std}, err
 	case dockappointment.NoShowEvent:
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
 		return noShowData{
 			AppointmentID: f.AppointmentID(), SiteID: f.SiteID(), DoorCode: f.DoorCode, Direction: string(f.Direction),
-			CarrierSCAC: Nullable(f.CarrierSCAC), WindowEnd: f.WindowEnd.UTC(), Version: f.AppointmentVersion(), standardFields: std,
+			CarrierSCAC: Nullable(f.CarrierSCAC), WindowEnd: f.WindowEnd.UTC(), Version: f.AppointmentVersion(), InitiatedBy: by, standardFields: std,
 		}, err
 	case dockappointment.CheckedInEvent:
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
@@ -120,7 +136,7 @@ func AppointmentFactData(e dockappointment.Event, gln GLNLookup) (any, error) {
 		std, err := standardOf(f.EventName(), f.Flow, f.DoorCode, gln)
 		return atRiskData{
 			AppointmentID: f.AppointmentID(), SiteID: f.SiteID(), DoorCode: f.DoorCode, EtaAt: NullableTime(f.EtaAt),
-			WindowStart: f.WindowStart.UTC(), WindowEnd: f.WindowEnd.UTC(), Cause: string(f.Cause), standardFields: std,
+			WindowStart: f.WindowStart.UTC(), WindowEnd: f.WindowEnd.UTC(), Cause: string(f.Cause), InitiatedBy: by, standardFields: std,
 		}, err
 	default:
 		return nil, fmt.Errorf("unknown dock appointment fact %T: no wire shape is declared for it", e)

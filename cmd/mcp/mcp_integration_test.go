@@ -392,6 +392,10 @@ func (j *journey) reads(t *testing.T) {
 }
 
 func (j *journey) etaAndReschedule(t *testing.T) {
+	// ADR 0016: the appointment fact carries the same attribution as the answer.
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentBooked' AND payload->'data'->'initiated_by'->>'via' = 'mcp' AND payload->'data'->'initiated_by'->>'proposal_id' = 'prop-1' AND payload->'data'->'initiated_by'->>'approved_by' = 'planner-7' AND payload->'data'->'initiated_by'->>'agent_id' = 'ops-agent'`, j.apptID); n != 1 {
+		t.Errorf("DockAppointmentBooked outbox rows stamped initiated_by via mcp = %d, want 1", n)
+	}
 	eta := j.ok(t, "report_eta", map[string]any{
 		"appointmentId": j.apptID, "etaAt": j.start.Format(time.RFC3339), "idempotencyKey": "it-eta-1", "agentId": "ops-agent",
 	})
@@ -412,8 +416,8 @@ func (j *journey) etaAndReschedule(t *testing.T) {
 	if appt, _ := moved["appointment"].(map[string]any); appt["version"].(float64) <= j.version {
 		t.Errorf("reschedule did not advance the version: %v", appt)
 	}
-	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentRescheduled'`, j.apptID); n != 1 {
-		t.Errorf("DockAppointmentRescheduled outbox rows = %d, want 1", n)
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentRescheduled' AND payload->'data'->'initiated_by'->>'via' = 'mcp'`, j.apptID); n != 1 {
+		t.Errorf("DockAppointmentRescheduled outbox rows stamped initiated_by via mcp = %d, want 1", n)
 	}
 }
 
