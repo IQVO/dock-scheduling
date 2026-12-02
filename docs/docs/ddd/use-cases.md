@@ -375,3 +375,13 @@ routes are served by the separate `reports` binary from the analytical database.
 - **Main flow:** lock the plan row, refuse an applied plan (`ErrPlanAlreadyApplied`) or one at or past its expiry (`ErrPlanExpired`); for each `RESCHEDULE` row in order lock the appointment, skip the row when its version or state is no longer the proposed one, else run `RescheduleAppointment` with that version: a business refusal marks the row `FAILED`, anything else aborts and rolls the apply back. Complete the plan (`APPLIED`, version 2). The context's initiator is stamped on every `DockAppointmentRescheduled` as `initiated_by`.
 - **Errors:** `ErrInvalidPlanID`, `ErrPlanNotFound`, `ErrPlanAlreadyApplied`, `ErrPlanExpired`.
 - **Events emitted:** one `DockAppointmentRescheduled` per row that moved.
+
+## ProposeLateArrivalActions
+
+- **Actor / trigger:** a dock planner or the ops agent, on a site that opted into the late-arrival policy (MCP `propose_late_arrival_actions`, L2).
+- **Inbound adapter:** MCP only (ADR 0016).
+- **Main flow:** read the site's calendar and its policy (`lateArrivalGraceMinutes` 0 = OFF, `noShowAfterMinutes`); with the policy OFF answer `NO_ACTION`. List the site's `BOOKED` appointments whose window started within the last seven days and classify each with the pure `dockplan.Policy.Classify(window start, now)`: `NOT_LATE`, `IN_GRACE` (the window started, the grace has not run out: plan the next valid slot as in `ProposeReschedulePlan`), `WAITING` (no row yet) or `NO_SHOW` (a `MARK_NO_SHOW` row). Store ONE plan of kind `LATE_ARRIVAL` (moves first, then no-shows, then what could not be placed). Changes no appointment and raises no event.
+- **Errors:** `ErrInvalidPlanRequest` (horizon out of range), `ErrInvalidSiteID`.
+- **Result:** the plan, or `NO_ACTION` (policy OFF, or nothing late) with nothing stored.
+
+`ApplyReschedulePlan` runs a `MARK_NO_SHOW` row through `DockAppointment.MarkNoShow` with the policy's instant (window start plus the no-show-after, the grace when 0) in place of window end plus the no-show grace, only while the site's policy still classifies the appointment `NO_SHOW`; otherwise the row is `FAILED`. It raises `DockAppointmentNoShow` with `initiated_by`.

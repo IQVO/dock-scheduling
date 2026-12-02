@@ -38,6 +38,7 @@ type planSummaryOut struct {
 	Rows       int `json:"rows"`
 	Reschedule int `json:"reschedule"`
 	Unplaced   int `json:"unplaced"`
+	NoShow     int `json:"noShow"`
 	Applied    int `json:"applied"`
 	Failed     int `json:"failed"`
 	Skipped    int `json:"skipped"`

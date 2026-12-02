@@ -101,11 +101,12 @@ func TestSurface_PromptsCarryTheProcedures(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	sort.Strings(names)
-	if strings.Join(names, ",") != "plan_dock_booking,reschedule_after_door_closure,triage_at_risk_appointments" {
+	if strings.Join(names, ",") != "handle_late_arrivals,plan_dock_booking,reschedule_after_door_closure,triage_at_risk_appointments" {
 		t.Fatalf("prompts = %v", names)
 	}
 	wantTools := map[string][]string{
 		"plan_dock_booking":             {"get_dock_calendar", "get_door_availability", "book_appointment", "reschedule_appointment", "idempotencyKey", "agentId", "approvedBy", "door-double-booked"},
+		"handle_late_arrivals":          {"propose_late_arrival_actions", "apply_reschedule_plan", "idempotencyKey", "approvedBy", "lateArrivalGraceMinutes", "MARK_NO_SHOW", "plan-expired"},
 		"reschedule_after_door_closure": {"propose_reschedule_plan", "apply_reschedule_plan", "idempotencyKey", "approvedBy", "NO_SLOT_IN_HORIZON", "plan-expired"},
 		"triage_at_risk_appointments":   {"list_at_risk_appointments", "get_door_availability", "reschedule_appointment", "cancel_appointment", "idempotencyKey", "LATE_ETA", "DOOR_REASSIGNED_OVERLAP"},
 	}

@@ -54,6 +54,8 @@ type settingsBody struct {
 	SlotGranularityMinutes  int `json:"slotGranularityMinutes"`
 	ArrivalToleranceMinutes int `json:"arrivalToleranceMinutes"`
 	NoShowGraceMinutes      int `json:"noShowGraceMinutes"`
+	LateArrivalGraceMinutes int `json:"lateArrivalGraceMinutes"`
+	NoShowAfterMinutes      int `json:"noShowAfterMinutes"`
 }
 
 type closureRequest struct {
@@ -210,6 +212,7 @@ func toCalendarBody(v views.DockCalendarView) calendarBody {
 		Settings: settingsBody{
 			MaxWindowMinutes: v.Settings.MaxWindowMinutes, SlotGranularityMinutes: v.Settings.SlotGranularityMinutes,
 			ArrivalToleranceMinutes: v.Settings.ArrivalToleranceMinutes, NoShowGraceMinutes: v.Settings.NoShowGraceMinutes,
+			LateArrivalGraceMinutes: v.Settings.LateArrivalGraceMinutes, NoShowAfterMinutes: v.Settings.NoShowAfterMinutes,
 		},
 		OperatingHours: make([]hoursRow, 0, len(v.OperatingHours)), Closures: make([]closureBody, 0, len(v.Closures)),
 	}

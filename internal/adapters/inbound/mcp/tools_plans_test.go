@@ -1,12 +1,14 @@
 package mcp_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
+	"github.com/claudioed/dock-scheduling/internal/application/views"
 )
 
 type planResult struct {
@@ -17,7 +19,7 @@ type planResult struct {
 	ExpiresAt *string `json:"expiresAt"`
 	Note      *string `json:"note"`
 	Summary   struct {
-		Rows, Reschedule, Unplaced, Applied, Failed, Skipped int
+		Rows, Reschedule, Unplaced, NoShow, Applied, Failed, Skipped int
 	} `json:"summary"`
 	Trigger *struct {
 		DoorCode  string  `json:"doorCode"`
@@ -227,5 +229,88 @@ func wantFirstRow(t *testing.T, p planResult, id string) {
 	}
 	if p.Trigger == nil || p.Trigger.DoorCode != "D-IN" || p.Trigger.ClosureID != nil || p.Summary.Rows != 1 || p.Summary.Reschedule != 1 {
 		t.Fatalf("plan = %+v", p)
+	}
+}
+
+func (h *harness) policyOn(grace, after int) {
+	h.t.Helper()
+	if _, err := h.svc.DeclareCalendarSettings(context.Background(), "WH1", views.SettingsView{
+		MaxWindowMinutes: 240, SlotGranularityMinutes: 15, ArrivalToleranceMinutes: 15, NoShowGraceMinutes: 60, LateArrivalGraceMinutes: grace, NoShowAfterMinutes: after,
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestProposeLateArrivalActionsIsOffUntilTheSiteOptsIn(t *testing.T) {
+	h := newHarness(t)
+	seedClosedDoor(h)
+	h.clock.now = at12
+	var p planResult
+	h.ok("propose_late_arrival_actions", map[string]any{"siteId": "WH1"}, &p)
+	if p.Status != "NO_ACTION" || p.PlanID != nil || p.Kind != "LATE_ARRIVAL" || p.Note == nil || !strings.Contains(*p.Note, "OFF") {
+		t.Fatalf("plan = %+v", p)
+	}
+	var cal struct {
+		Settings struct{ LateArrivalGraceMinutes, NoShowAfterMinutes int } `json:"settings"`
+	}
+	h.ok("get_dock_calendar", map[string]any{"siteId": "WH1"}, &cal)
+	if cal.Settings.LateArrivalGraceMinutes != 0 || cal.Settings.NoShowAfterMinutes != 0 {
+		t.Fatalf("the policy must read OFF: %+v", cal.Settings)
+	}
+}
+
+func TestLateArrivalPlanProposesInsideTheGraceAndChangesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.policyOn(30, 0)
+	id := seedClosedDoor(h) // INBOUND on D-IN, 08:00-10:00
+	h.clock.now = at8.Add(20 * time.Minute)
+	var p planResult
+	h.ok("propose_late_arrival_actions", map[string]any{"siteId": "WH1"}, &p)
+	if p.PlanID == nil || p.Kind != "LATE_ARRIVAL" || p.Status != "PROPOSED" || p.Trigger != nil || len(p.Rows) != 1 || p.Rows[0].Action != "RESCHEDULE" || p.Summary.Reschedule != 1 {
+		t.Fatalf("in grace: %+v", p)
+	}
+	if got := len(h.svc.initiators); got != 0 {
+		t.Fatalf("a proposal is no write: %d", got)
+	}
+	var got apptOut
+	h.ok("get_appointment", map[string]any{"appointmentId": id}, &got)
+	if got.State != "BOOKED" || got.Version != 1 {
+		t.Fatalf("a proposal moved the appointment: %+v", got)
+	}
+}
+
+func TestLateArrivalPlanThenApplyMarksTheNoShowAndAttributesIt(t *testing.T) {
+	h := newHarness(t)
+	h.policyOn(30, 0)
+	id := seedClosedDoor(h)
+	h.clock.now = at9 // the grace is over
+	var q planResult
+	h.ok("propose_late_arrival_actions", map[string]any{"siteId": "WH1"}, &q)
+	if q.PlanID == nil || len(q.Rows) != 1 || q.Rows[0].Action != "MARK_NO_SHOW" || q.Rows[0].To != nil || q.Summary.NoShow != 1 {
+		t.Fatalf("past the grace: %+v", q)
+	}
+	var r applyResult
+	h.ok("apply_reschedule_plan", map[string]any{"planId": *q.PlanID, "idempotencyKey": "late-1", "approvedBy": "lead-7", "agentId": "ops-agent"}, &r)
+	by := r.InitiatedBy
+	if got := strings.Join([]string{r.Plan.Status, by.ProposalID, by.ApprovedBy}, "|"); got != "APPLIED|"+*q.PlanID+"|lead-7" || r.Plan.Summary.Applied != 1 {
+		t.Fatalf("apply = %+v", r)
+	}
+	var got apptOut
+	h.ok("get_appointment", map[string]any{"appointmentId": id}, &got)
+	if got.State != "NO_SHOW" {
+		t.Fatalf("appointment = %+v", got)
+	}
+	if names := h.eventNames(); names[len(names)-1] != "DockAppointmentNoShow" {
+		t.Fatalf("events = %v", names)
+	}
+}
+
+func TestProposeLateArrivalActionsRefusesWhatItCannotAnswer(t *testing.T) {
+	h := newHarness(t)
+	if msg := h.fail("propose_late_arrival_actions", map[string]any{"siteId": ""}); !strings.HasPrefix(msg, "invalid-argument:") {
+		t.Errorf("no site: %s", msg)
+	}
+	if msg := h.fail("propose_late_arrival_actions", map[string]any{"siteId": "WH1", "horizonHours": 500}); !strings.HasPrefix(msg, "invalid-plan-request:") {
+		t.Errorf("horizon: %s", msg)
 	}
 }

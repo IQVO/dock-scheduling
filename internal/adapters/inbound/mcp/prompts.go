@@ -50,6 +50,18 @@ Procedure:
 
 Done means: you reported the planId, the status of the plan and, for every row, the appointment, the final door and window or the typed reason it did not move.`
 
+// lateArrivalsSOP is the procedure of the handle_late_arrivals prompt (ADR 0016, YF-33).
+const lateArrivalsSOP = `You are helping a dock planner with the appointments that did not arrive in their window. The late-arrival policy is opt-in per site: it is OFF unless the site set lateArrivalGraceMinutes in its calendar settings (get_dock_calendar shows lateArrivalGraceMinutes and noShowAfterMinutes). propose_late_arrival_actions only proposes; apply_reschedule_plan moves or marks no-show (L3) and only after a person approved the exact plan.
+
+Procedure:
+1. Call propose_late_arrival_actions(siteId). Status NO_ACTION with a note about the policy being OFF means the site did not opt in: say so and stop, never turn it on yourself. NO_ACTION for nothing late means there is nothing to do.
+2. Otherwise you get ONE stored plan (planId, expiresAt one hour on). Inside the grace a RESCHEDULE row carries the next valid slot (or an UNPLACED row with its reason: NO_SLOT_IN_HORIZON, NO_DOOR_FOR_DIRECTION, CARRIER_SUSPENDED, NOT_RESCHEDULABLE); from the no-show instant a MARK_NO_SHOW row proposes to free the door. Between the grace and the no-show instant an appointment is not in the plan yet: look again later.
+3. Show the person the whole plan. Moving a late truck or marking a no-show is never yours to decide: only a person approving this planId is approval.
+4. After the approval call apply_reschedule_plan(planId, idempotencyKey, approvedBy, agentId) with a fresh idempotencyKey (the SAME key when you retry after a timeout). The plan applies once: plan-already-applied means it already ran; plan-expired means propose again.
+5. Read the answer row by row: APPLIED done; SKIPPED means the appointment changed since the proposal (the truck arrived, or the planner moved it); FAILED carries the refusal, e.g. the site's policy no longer says no-show or the slot was taken: tell the person and propose again.
+
+Done means: you reported the planId, the status of the plan and, for every row, what happened to the appointment.`
+
 // registerPrompts adds the workflow prompts (operational SOPs). Prompts are L1
 // by nature and, per the charter, need no tool Meta.
 func (d Deps) registerPrompts(server *mcp.Server) {
@@ -65,6 +77,10 @@ func (d Deps) registerPrompts(server *mcp.Server) {
 		"Standard operating procedure for a door that loses its capacity: propose ONE stored reschedule plan, show it to a person, apply it once after approval and read the outcome row by row.",
 		"How to reschedule after a door closure: propose a plan, get it approved, apply it once, report every row.",
 		rescheduleAfterClosureSOP)
+	addSOP(server, "handle_late_arrivals",
+		"Standard operating procedure for appointments that did not arrive in their window under the site's opt-in late-arrival policy: propose ONE stored plan (next slot, or no-show to free the door), show it to a person, apply it once after approval.",
+		"How to handle late arrivals: propose a plan under the site's policy, get it approved, apply it once, report every row.",
+		lateArrivalsSOP)
 }
 
 func addSOP(server *mcp.Server, name, description, resultDescription, text string) {

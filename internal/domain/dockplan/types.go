@@ -65,9 +65,11 @@ const (
 	Reschedule Action = "RESCHEDULE"
 	// Unplaced proposes nothing: the appointment could not be placed (Reason says why).
 	Unplaced Action = "UNPLACED"
+	// MarkNoShow proposes to mark the appointment NO_SHOW, which frees its capacity (late-arrival policy only).
+	MarkNoShow Action = "MARK_NO_SHOW"
 )
 
-func (a Action) valid() bool { return a == Reschedule || a == Unplaced }
+func (a Action) valid() bool { return a == Reschedule || a == Unplaced || a == MarkNoShow }
 
 // RowStatus is where one row stands.
 type RowStatus string

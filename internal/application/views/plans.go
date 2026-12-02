@@ -33,6 +33,7 @@ type PlanSummaryView struct {
 	Rows       int
 	Reschedule int
 	Unplaced   int
+	NoShow     int
 	Applied    int
 	Failed     int
 	Skipped    int

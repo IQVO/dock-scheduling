@@ -25,7 +25,7 @@ var allTables = []string{
 }
 
 // latestMigration is the version of the newest migration pair in migrations/.
-const latestMigration = 5
+const latestMigration = 6
 
 func connect(t *testing.T, url string) (*pgx.Conn, context.Context) {
 	t.Helper()
@@ -201,6 +201,12 @@ func TestMigration0005AddsThePlanTablesAndGoesDownCleanly(t *testing.T) {
 	if _, err := conn.Exec(ctx, row, planID, 1, "UNPLACED", "NO_SLOT_IN_HORIZON", "NOT_PLANNED"); err != nil {
 		t.Fatalf("an unplaced row: %v", err)
 	}
+	if _, err := conn.Exec(ctx, row, planID, 2, "MARK_NO_SHOW", "", "PENDING"); err != nil {
+		t.Fatalf("a mark-no-show row needs no target and no reason: %v", err)
+	}
+	if _, err := conn.Exec(ctx, row, planID, 3, "DELETE_IT", "", "PENDING"); err == nil {
+		t.Fatal("an unknown action must be refused")
+	}
 	if _, err := conn.Exec(ctx, `DELETE FROM reschedule_plans WHERE plan_id = $1`, planID); err != nil {
 		t.Fatal(err)
 	}
@@ -224,5 +230,53 @@ func TestMigration0005AddsThePlanTablesAndGoesDownCleanly(t *testing.T) {
 	}
 	if !tableExists(t, conn, ctx, "reschedule_plans") {
 		t.Fatal("reschedule_plans missing after the second up")
+	}
+}
+
+// Migration 0006 (ADR 0016, YF-33) adds the opt-in late-arrival policy to the
+// calendar: two columns defaulting to 0 (OFF), a check that holds them to the
+// rule of the aggregate, and a down step that removes exactly them.
+func TestMigration0006AddsThePolicyColumnsOffByDefaultAndGoesDownCleanly(t *testing.T) {
+	url := pgtest.EmptyURL(t)
+	if err := postgres.RunMigrations(url); err != nil {
+		t.Fatal(err)
+	}
+	conn, ctx := connect(t, url)
+	insert := `INSERT INTO dock_calendars (site_id, max_window_minutes, slot_granularity_minutes, arrival_tolerance_minutes, no_show_grace_minutes, version) VALUES ($1, 240, 15, 15, 60, 1)`
+	if _, err := conn.Exec(ctx, insert, "WH1"); err != nil {
+		t.Fatalf("a calendar written by the 0005 binary: %v", err)
+	}
+	var grace, after int
+	if err := conn.QueryRow(ctx, `SELECT late_arrival_grace_minutes, no_show_after_minutes FROM dock_calendars WHERE site_id = 'WH1'`).Scan(&grace, &after); err != nil || grace != 0 || after != 0 {
+		t.Fatalf("the policy must default to OFF: %d %d %v", grace, after, err)
+	}
+	update := `UPDATE dock_calendars SET late_arrival_grace_minutes = $1, no_show_after_minutes = $2 WHERE site_id = 'WH1'`
+	for _, bad := range [][2]int{{-1, 0}, {1441, 0}, {30, 1441}, {0, 45}, {30, 20}} {
+		if _, err := conn.Exec(ctx, update, bad[0], bad[1]); err == nil {
+			t.Errorf("policy %v must be refused", bad)
+		}
+	}
+	for _, good := range [][2]int{{30, 0}, {30, 30}, {30, 90}, {1440, 1440}, {0, 0}} {
+		if _, err := conn.Exec(ctx, update, good[0], good[1]); err != nil {
+			t.Errorf("policy %v: %v", good, err)
+		}
+	}
+	m, err := postgres.Migrator(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(5); err != nil {
+		t.Fatalf("down to 0005: %v", err)
+	}
+	_, _ = m.Close()
+	var n int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'dock_calendars' AND column_name IN ('late_arrival_grace_minutes', 'no_show_after_minutes')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("the down step must remove both columns: %d %v", n, err)
+	}
+	if !tableExists(t, conn, ctx, "reschedule_plans") {
+		t.Fatal("the down step must leave 0005 alone")
+	}
+	if err := postgres.RunMigrations(url); err != nil {
+		t.Fatalf("up again after the down step: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ get_door_availability	true	false	L1
 list_appointments	true	false	L1
 list_at_risk_appointments	true	false	L1
 list_carriers	true	false	L1
+propose_late_arrival_actions	true	false	L2
 propose_reschedule_plan	true	false	L2
 register_carrier	false	false	L3
 reinstate_carrier	false	false	L3

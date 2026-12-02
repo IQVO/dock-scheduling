@@ -106,7 +106,7 @@ func New(id, site string, kind Kind, trigger Trigger, rows []Row, now time.Time,
 }
 
 // checkRow holds the shape of a row: a RESCHEDULE row has a target, an
-// UNPLACED row a known reason and no target.
+// UNPLACED row a known reason and no target, a MARK_NO_SHOW row neither.
 func checkRow(r Row) error {
 	bad := func(why string) error { return fmt.Errorf("%w: row %d %s", ErrInvalidPlan, r.Position, why) }
 	if !r.Action.valid() || r.AppointmentID == "" || r.ExpectedVersion < 1 {
@@ -115,11 +115,22 @@ func checkRow(r Row) error {
 	if r.FromDoor == "" || !timeOK(r.FromStart) || !r.FromEnd.After(r.FromStart) {
 		return bad("has no door or window to move from")
 	}
-	if r.Action == Unplaced {
+	switch r.Action {
+	case Unplaced:
 		return checkUnplaced(r, bad)
+	case MarkNoShow:
+		return checkNoShow(r, bad)
 	}
 	if r.ToDoor == "" || !timeOK(r.ToStart) || !r.ToEnd.After(r.ToStart) || r.Reason != "" {
 		return bad("needs a target door and window and no reason")
+	}
+	return nil
+}
+
+// checkNoShow: a MARK_NO_SHOW row proposes neither a target nor a reason.
+func checkNoShow(r Row, bad func(string) error) error {
+	if r.ToDoor != "" || timeOK(r.ToStart) || timeOK(r.ToEnd) || r.Reason != "" {
+		return bad("proposes no target and no reason")
 	}
 	return nil
 }

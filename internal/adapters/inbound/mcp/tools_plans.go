@@ -11,6 +11,8 @@ import (
 
 // The reschedule plan tools (ADR 0016): propose_reschedule_plan (L2) stores ONE
 // plan for a door that loses its capacity and changes no appointment;
+// propose_late_arrival_actions (L2) stores ONE plan for the late appointments of
+// a site that opted into the late-arrival policy, also without changing any;
 // apply_reschedule_plan (L3) executes a stored plan once, after a person
 // approved it. The slot logic is the calendar's own availability and the same
 // booking rules as reschedule_appointment, in deterministic code.
@@ -29,10 +31,19 @@ func (d Deps) registerPlanTools(server *mcp.Server) {
 	}, d.proposeReschedulePlan)
 
 	addTool(server, &mcp.Tool{
+		Name: "propose_late_arrival_actions",
+		Description: "The late-arrival policy of a site (opt-in: the site sets lateArrivalGraceMinutes above 0 in its calendar settings; with 0, the default, the answer is status NO_ACTION and nothing is proposed). Give siteId. " +
+			"For the BOOKED appointments of the site that have not arrived and whose window started it returns ONE stored plan (id, one hour expiry, status PROPOSED): inside the grace (lateArrivalGraceMinutes after the window start) the next valid slot, like propose_reschedule_plan (RESCHEDULE rows, or UNPLACED rows with the reason); from the no-show instant (noShowAfterMinutes after the window start, default right after the grace) a MARK_NO_SHOW row, which frees the capacity of the door. Between the two nothing is proposed yet. " +
+			"horizonHours (default 72, at most 336) bounds the slot search. It changes NO appointment: nothing is moved and nothing is marked no-show unless a person approves the plan and apply_reschedule_plan runs it. Nothing late: status NO_ACTION, nothing stored.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Meta:        authorityMeta(authorityL2),
+	}, d.proposeLateArrivalActions)
+
+	addTool(server, &mcp.Tool{
 		Name: "apply_reschedule_plan",
-		Description: "Apply a stored reschedule plan, once, after a person approved it (propose_reschedule_plan returned it). Runs the reschedule use case for every RESCHEDULE row in plan order, inside the idempotency guard, with the appointment version the proposal saw: " +
+		Description: "Apply a stored plan (propose_reschedule_plan or propose_late_arrival_actions returned it), once, after a person approved it. Runs the reschedule use case for every RESCHEDULE row in plan order, and the no-show use case for every MARK_NO_SHOW row (only while the site's late-arrival policy still says no-show for it), inside the idempotency guard, with the appointment version the proposal saw: " +
 			"a row whose appointment changed since (another version, or no longer BOOKED) is SKIPPED with the reason, a row the calendar now refuses (slot taken, door closed, carrier suspended) is FAILED with the reason, the other rows still move. The plan is then APPLIED and can never be applied again (plan-already-applied); a plan past its expiry is refused (plan-expired) and a new one must be proposed. " +
-			"Every DockAppointmentRescheduled it raises carries initiated_by with your proposalId (default: the plan id), approvedBy and agentId. Needs an idempotencyKey.",
+			"Every DockAppointmentRescheduled and DockAppointmentNoShow it raises carries initiated_by with your proposalId (default: the plan id), approvedBy and agentId. Needs an idempotencyKey.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &destructive, IdempotentHint: idempotent},
 		Meta:        authorityMeta(authorityL3),
 	}, d.applyReschedulePlan)
@@ -62,6 +73,24 @@ func (d Deps) proposeReschedulePlan(ctx context.Context, in proposePlanInput) (p
 		return planOut{}, err
 	}
 	v, err := d.Service.ProposeReschedulePlan(ctx, usecases.ProposePlanCommand{SiteID: in.SiteID, DoorCode: in.DoorCode, From: from, To: to, ClosureID: in.ClosureID, HorizonHours: in.HorizonHours})
+	if err != nil {
+		return planOut{}, err
+	}
+	return toPlan(v), nil
+}
+
+// --- propose_late_arrival_actions -------------------------------------------------
+
+type proposeLateInput struct {
+	SiteID       string `json:"siteId" jsonschema:"the site whose late appointments to look at"`
+	HorizonHours int    `json:"horizonHours,omitempty" jsonschema:"optional: a slot may start up to this many hours after now, 1..336 (default 72)"`
+}
+
+func (d Deps) proposeLateArrivalActions(ctx context.Context, in proposeLateInput) (planOut, error) {
+	if err := requireText("siteId", in.SiteID); err != nil {
+		return planOut{}, err
+	}
+	v, err := d.Service.ProposeLateArrivalActions(ctx, usecases.LateArrivalCommand{SiteID: in.SiteID, HorizonHours: in.HorizonHours})
 	if err != nil {
 		return planOut{}, err
 	}

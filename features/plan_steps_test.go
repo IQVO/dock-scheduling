@@ -20,6 +20,13 @@ func registerPlanSteps(sc *godog.ScenarioContext, w *world) {
 		return w.proposePlan(door, from, to, 0)
 	})
 	sc.Step(`^door (\S+) closes from (\d\d:\d\d) to (\d\d:\d\d) and a reschedule plan with a (\d+) hour horizon is proposed$`, w.proposePlan2)
+	sc.Step(`^site (\S+) opts into the late-arrival policy with a grace of (\d+) minutes and no-show after (\d+) minutes$`, w.optIntoLatePolicy)
+	sc.Step(`^site (\S+) turns the late-arrival policy off$`, func(site string) error { return w.optIntoLatePolicy(site, 0, 0) })
+	sc.Step(`^a late-arrival plan is proposed for site (\S+)$`, func(site string) error {
+		w.plan, w.planErr = w.svc.ProposeLateArrivalActions(w.ctx, usecases.LateArrivalCommand{SiteID: site})
+		return nil
+	})
+	sc.Step(`^the plan marks appointment "([^"]+)" no-show$`, w.wantPlanNoShow)
 	sc.Step(`^agent "([^"]*)" applies the plan approved by "([^"]*)"$`, w.applyPlan)
 	sc.Step(`^the plan is (PROPOSED|APPLIED) with (\d+) rows and expires at (\d\d:\d\d)$`, w.wantPlanProposed)
 	sc.Step(`^the plan is APPLIED with (\d+) rows applied$`, w.wantPlanApplied)
@@ -33,7 +40,7 @@ func registerPlanSteps(sc *godog.ScenarioContext, w *world) {
 	sc.Step(`^the plan cannot place appointment "([^"]+)" because of (\S+)$`, w.wantPlanRefusal)
 	sc.Step(`^plan row of appointment "([^"]+)" is (APPLIED|FAILED|SKIPPED)$`, w.wantRowStatus)
 	sc.Step(`^the plan call is refused with (\S+)$`, w.wantPlanRefusedWith)
-	sc.Step(`^every DockAppointmentRescheduled carries initiated_by via mcp for the plan, approved by "([^"]*)" and agent "([^"]*)"$`, w.wantInitiatedBy)
+	sc.Step(`^every (DockAppointmentRescheduled|DockAppointmentNoShow) carries initiated_by via mcp for the plan, approved by "([^"]*)" and agent "([^"]*)"$`, w.wantInitiatedBy)
 	sc.Step(`^no DockAppointmentBooked carries initiated_by$`, func() error {
 		for _, f := range w.store.PublishedWire() {
 			if f.Event == "DockAppointmentBooked" && strings.Contains(string(f.Data), "initiated_by") {
@@ -159,10 +166,10 @@ func (w *world) wantPlanRefusedWith(kind string) error {
 	return nil
 }
 
-func (w *world) wantInitiatedBy(approver, agent string) error {
+func (w *world) wantInitiatedBy(event, approver, agent string) error {
 	n := 0
 	for _, f := range w.store.PublishedWire() {
-		if f.Event != "DockAppointmentRescheduled" {
+		if f.Event != event {
 			continue
 		}
 		n++
@@ -172,7 +179,26 @@ func (w *world) wantInitiatedBy(approver, agent string) error {
 		}
 	}
 	if n == 0 {
-		return fmt.Errorf("no DockAppointmentRescheduled was published")
+		return fmt.Errorf("no %s was published", event)
+	}
+	return nil
+}
+
+// optIntoLatePolicy declares the settings of a site through REST, the way a planner does.
+func (w *world) optIntoLatePolicy(site string, grace, after int) error {
+	return w.call("PUT", "/sites/"+site+"/dock-calendar/settings", map[string]int{
+		"maxWindowMinutes": 240, "slotGranularityMinutes": 15, "arrivalToleranceMinutes": 15, "noShowGraceMinutes": 60,
+		"lateArrivalGraceMinutes": grace, "noShowAfterMinutes": after,
+	})
+}
+
+func (w *world) wantPlanNoShow(alias string) error {
+	i, err := w.planRow(alias)
+	if err != nil {
+		return err
+	}
+	if r := w.plan.Rows[i]; r.Action != "MARK_NO_SHOW" || r.ToDoorCode != "" || r.ToWindowStart != nil {
+		return fmt.Errorf("row of %q = %+v, want a no-show proposal", alias, r)
 	}
 	return nil
 }

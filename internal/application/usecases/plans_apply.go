@@ -84,6 +84,9 @@ func (s *Service) applyRow(ctx context.Context, row dockplan.Row) (dockplan.RowS
 	if a.Version() != row.ExpectedVersion || a.State() != dockappointment.Booked {
 		return dockplan.RowSkipped, fmt.Sprintf("the appointment changed since the proposal: it was BOOKED at version %d, it is %s at version %d", row.ExpectedVersion, a.State(), a.Version()), nil
 	}
+	if row.Action == dockplan.MarkNoShow {
+		return s.applyNoShow(ctx, a)
+	}
 	_, err = s.RescheduleAppointment(ctx, RescheduleCommand{
 		AppointmentID: row.AppointmentID, DoorCode: row.ToDoor.String(), WindowStart: row.ToStart, WindowEnd: row.ToEnd, ExpectedVersion: row.ExpectedVersion,
 	})
@@ -111,4 +114,34 @@ func isRefusal(err error) bool {
 		}
 	}
 	return false
+}
+
+// applyNoShow marks one appointment NO_SHOW under the late-arrival policy
+// as it stands NOW: only when the policy still says no-show for it (a site
+// that turned the policy off, or an appointment whose window moved, ends in a
+// FAILED row). The appointment's own no-show rule (window end + the site's
+// grace) is replaced for this one call by the policy's instant, which is the
+// whole point of the policy: the capacity is freed before the sweep would.
+func (s *Service) applyNoShow(ctx context.Context, a *dockappointment.DockAppointment) (dockplan.RowStatus, string, error) {
+	cal, err := s.d.Calendars.Get(ctx, a.SiteID())
+	if err != nil {
+		return "", "", err
+	}
+	policy := policyOf(cal.Settings())
+	now := s.d.Clock.Now()
+	w := a.Window()
+	if verdict := policy.Classify(w.Start(), now); verdict != dockplan.NoShow {
+		return dockplan.RowFailed, fmt.Sprintf("the late-arrival policy of the site no longer proposes a no-show for it: it says %s", verdict), nil
+	}
+	rules := rulesOf(cal.Settings())
+	rules.NoShowGrace = policy.NoShowAt(w.Start()).Sub(w.End())
+	loaded := a.Version()
+	events, err := a.MarkNoShow(rules, now)
+	switch {
+	case err == nil:
+		return dockplan.RowApplied, "", s.saveAndPublish(ctx, a, loaded, events)
+	case isRefusal(err):
+		return dockplan.RowFailed, err.Error(), nil
+	}
+	return "", "", err
 }

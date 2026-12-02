@@ -222,7 +222,7 @@ func TestMCP_RealPostgres(t *testing.T) {
 
 	t.Run("probes answer and the MCP endpoint is on both paths", j.probes)
 	t.Run("the stateless 2026-07-28 handshake is served and no session is issued", j.stateless)
-	t.Run("tools/list carries sixteen tools, each with an authority level", j.tools)
+	t.Run("tools/list carries seventeen tools, each with an authority level", j.tools)
 	t.Run("a booking writes the aggregate, the outbox rows and the idempotency key", j.book)
 	t.Run("the same key replays the stored answer and writes nothing", j.replay)
 	t.Run("the same key with other arguments is refused", j.keyReused)
@@ -303,7 +303,7 @@ func (j *journey) tools(t *testing.T) {
 		"list_at_risk_appointments": "L1",
 		"book_appointment":          "L3", "reschedule_appointment": "L3", "cancel_appointment": "L3", "report_eta": "L3",
 		"list_carriers": "L1", "get_carrier": "L1", "register_carrier": "L3", "suspend_carrier": "L3", "reinstate_carrier": "L3", // ADR 0012
-		"propose_reschedule_plan": "L2", "apply_reschedule_plan": "L3", // ADR 0016
+		"propose_reschedule_plan": "L2", "propose_late_arrival_actions": "L2", "apply_reschedule_plan": "L3", // ADR 0016
 	}
 	got := map[string]string{}
 	for tool, err := range j.session.Tools(context.Background(), nil) {

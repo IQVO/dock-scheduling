@@ -449,7 +449,11 @@ paths:
       summary: Declare the booking settings of a site
       description: |
         Sets `maxWindowMinutes` (1..240), `slotGranularityMinutes` (1..240), `arrivalToleranceMinutes` (0..240) and
-        `noShowGraceMinutes` (0..1440). Idempotent by method.
+        `noShowGraceMinutes` (0..1440). Optionally opts the site into the late-arrival policy of ADR 0016 with
+        `lateArrivalGraceMinutes` (0..1440, default 0 = OFF) and `noShowAfterMinutes` (0 = right after the grace,
+        otherwise at least the grace; 0 while the policy is off). The policy only lets an agent PROPOSE a plan
+        (MCP `propose_late_arrival_actions`); nothing moves or is marked no-show without a person approving it.
+        A PUT replaces all settings: leaving the two fields out turns the policy OFF. Idempotent by method.
       tags: [Dock calendar]
       requestBody:
         required: true
@@ -462,6 +466,8 @@ paths:
               slotGranularityMinutes: 15
               arrivalToleranceMinutes: 15
               noShowGraceMinutes: 60
+              lateArrivalGraceMinutes: 0
+              noShowAfterMinutes: 0
       responses:
         "200":
           description: The settings are declared.
@@ -1707,6 +1713,18 @@ components:
         slotGranularityMinutes: { type: integer, minimum: 1, maximum: 240 }
         arrivalToleranceMinutes: { type: integer, minimum: 0, maximum: 240 }
         noShowGraceMinutes: { type: integer, minimum: 0, maximum: 1440 }
+        lateArrivalGraceMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          default: 0
+          description: Late-arrival policy (ADR 0016). 0 = OFF. Otherwise the minutes after its window start a late appointment is proposed the next valid slot.
+        noShowAfterMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          default: 0
+          description: Minutes after the window start from which a no-show is proposed. 0 = right after the grace; otherwise at least `lateArrivalGraceMinutes`, and 0 while the policy is off.
     ScheduleClosureRequest:
       type: object
       required: [doorCode, from, to, reason]

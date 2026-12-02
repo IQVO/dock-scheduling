@@ -27,14 +27,14 @@ CREATE TABLE reschedule_plans (
 
 -- reschedule_plan_rows: the appointments of a plan in apply order (position
 -- 1..n). expected_version is the appointment version the proposal was made
--- against. A RESCHEDULE row carries its target (to_*), an UNPLACED row its
--- reason, and its status is NOT_PLANNED.
+-- against. A RESCHEDULE row carries its target (to_*), a MARK_NO_SHOW row (late-arrival
+-- plans) neither, an UNPLACED row its reason, and its status is NOT_PLANNED.
 CREATE TABLE reschedule_plan_rows (
     plan_id          TEXT COLLATE "C" NOT NULL REFERENCES reschedule_plans (plan_id) ON DELETE CASCADE,
     position         INTEGER     NOT NULL CHECK (position >= 1),
     appointment_id   TEXT COLLATE "C" NOT NULL,
     expected_version BIGINT      NOT NULL CHECK (expected_version >= 1),
-    action           TEXT        NOT NULL CHECK (action IN ('RESCHEDULE', 'UNPLACED')),
+    action           TEXT        NOT NULL CHECK (action IN ('RESCHEDULE', 'UNPLACED', 'MARK_NO_SHOW')),
     from_door        TEXT COLLATE "C" NOT NULL,
     from_start       TIMESTAMPTZ NOT NULL,
     from_end         TIMESTAMPTZ NOT NULL,

@@ -74,20 +74,45 @@ func TestSettingsValidate(t *testing.T) {
 		t.Fatalf("edges are valid: %v", err)
 	}
 	for name, mut := range map[string]func(*dc.Settings){
-		"max 0":         func(s *dc.Settings) { s.MaxWindowMinutes = 0 },
-		"max 241":       func(s *dc.Settings) { s.MaxWindowMinutes = 241 },
-		"gran 0":        func(s *dc.Settings) { s.SlotGranularityMinutes = 0 },
-		"gran 241":      func(s *dc.Settings) { s.SlotGranularityMinutes = 241 },
-		"tolerance -1":  func(s *dc.Settings) { s.ArrivalToleranceMinutes = -1 },
-		"tolerance 241": func(s *dc.Settings) { s.ArrivalToleranceMinutes = 241 },
-		"grace -1":      func(s *dc.Settings) { s.NoShowGraceMinutes = -1 },
-		"grace 1441":    func(s *dc.Settings) { s.NoShowGraceMinutes = 1441 },
+		"max 0":                       func(s *dc.Settings) { s.MaxWindowMinutes = 0 },
+		"max 241":                     func(s *dc.Settings) { s.MaxWindowMinutes = 241 },
+		"gran 0":                      func(s *dc.Settings) { s.SlotGranularityMinutes = 0 },
+		"gran 241":                    func(s *dc.Settings) { s.SlotGranularityMinutes = 241 },
+		"tolerance -1":                func(s *dc.Settings) { s.ArrivalToleranceMinutes = -1 },
+		"tolerance 241":               func(s *dc.Settings) { s.ArrivalToleranceMinutes = 241 },
+		"grace -1":                    func(s *dc.Settings) { s.NoShowGraceMinutes = -1 },
+		"grace 1441":                  func(s *dc.Settings) { s.NoShowGraceMinutes = 1441 },
+		"late -1":                     func(s *dc.Settings) { s.LateArrivalGraceMinutes = -1 },
+		"late 1441":                   func(s *dc.Settings) { s.LateArrivalGraceMinutes = 1441 },
+		"after -1":                    func(s *dc.Settings) { s.NoShowAfterMinutes = -1 },
+		"after 1441":                  func(s *dc.Settings) { s.LateArrivalGraceMinutes, s.NoShowAfterMinutes = 30, 1441 },
+		"after with the policy off":   func(s *dc.Settings) { s.NoShowAfterMinutes = 45 },
+		"after before the late grace": func(s *dc.Settings) { s.LateArrivalGraceMinutes, s.NoShowAfterMinutes = 30, 29 },
 	} {
 		s := dc.DefaultSettings()
 		mut(&s)
 		if err := s.Validate(); !errors.Is(err, dc.ErrInvalidSettings) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestTheLateArrivalPolicyIsOffByDefaultAndOptIn(t *testing.T) {
+	def := dc.DefaultSettings()
+	if def.LateArrivalGraceMinutes != 0 || def.NoShowAfterMinutes != 0 || def.LateArrivalGrace() != 0 || def.NoShowAfter() != 0 {
+		t.Fatalf("the policy must default to OFF: %+v", def)
+	}
+	for _, p := range [][2]int{{30, 0}, {30, 30}, {30, 31}, {1440, 1440}, {1, 0}} {
+		s := dc.DefaultSettings()
+		s.LateArrivalGraceMinutes, s.NoShowAfterMinutes = p[0], p[1]
+		if err := s.Validate(); err != nil {
+			t.Errorf("policy %v: %v", p, err)
+		}
+	}
+	s := dc.DefaultSettings()
+	s.LateArrivalGraceMinutes, s.NoShowAfterMinutes = 30, 90
+	if s.LateArrivalGrace() != 30*time.Minute || s.NoShowAfter() != 90*time.Minute {
+		t.Fatalf("durations: %v %v", s.LateArrivalGrace(), s.NoShowAfter())
 	}
 }
 

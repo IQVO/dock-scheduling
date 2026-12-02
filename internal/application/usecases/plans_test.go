@@ -293,7 +293,7 @@ func TestApplyMovesEveryRowOnceAndStampsTheInitiator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprintf("%s v%d %v %+v", done.Status, done.Version, done.AppliedAt.Equal(t0), done.Summary); got != "APPLIED v2 true {Rows:2 Reschedule:2 Unplaced:0 Applied:2 Failed:0 Skipped:0}" {
+	if got := fmt.Sprintf("%s v%d %v %+v", done.Status, done.Version, done.AppliedAt.Equal(t0), done.Summary); got != "APPLIED v2 true {Rows:2 Reschedule:2 Unplaced:0 NoShow:0 Applied:2 Failed:0 Skipped:0}" {
 		t.Fatalf("applied plan = %s", got)
 	}
 	for _, id := range []string{a, b} {
@@ -381,7 +381,7 @@ func TestARowWhoseAppointmentChangedIsSkippedAndTheOthersStillMove(t *testing.T)
 	if rb.Status != "SKIPPED" || !strings.Contains(rb.Outcome, "it is CANCELLED") || rowOf(t, done, c).Status != "APPLIED" {
 		t.Fatalf("rows b, c = %+v %+v", rb, rowOf(t, done, c))
 	}
-	if got := fmt.Sprintf("%s %+v", done.Status, done.Summary); got != "APPLIED {Rows:3 Reschedule:3 Unplaced:0 Applied:1 Failed:0 Skipped:2}" {
+	if got := fmt.Sprintf("%s %+v", done.Status, done.Summary); got != "APPLIED {Rows:3 Reschedule:3 Unplaced:0 NoShow:0 Applied:1 Failed:0 Skipped:2}" {
 		t.Fatalf("plan = %s", got)
 	}
 	if got := e.get(a); got.DoorCode != "D-IN" || got.Version != 2 {

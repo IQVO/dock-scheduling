@@ -8,7 +8,7 @@
       "idempotentHint": true,
       "readOnlyHint": false
     },
-    "description": "Apply a stored reschedule plan, once, after a person approved it (propose_reschedule_plan returned it). Runs the reschedule use case for every RESCHEDULE row in plan order, inside the idempotency guard, with the appointment version the proposal saw: a row whose appointment changed since (another version, or no longer BOOKED) is SKIPPED with the reason, a row the calendar now refuses (slot taken, door closed, carrier suspended) is FAILED with the reason, the other rows still move. The plan is then APPLIED and can never be applied again (plan-already-applied); a plan past its expiry is refused (plan-expired) and a new one must be proposed. Every DockAppointmentRescheduled it raises carries initiated_by with your proposalId (default: the plan id), approvedBy and agentId. Needs an idempotencyKey.",
+    "description": "Apply a stored plan (propose_reschedule_plan or propose_late_arrival_actions returned it), once, after a person approved it. Runs the reschedule use case for every RESCHEDULE row in plan order, and the no-show use case for every MARK_NO_SHOW row (only while the site's late-arrival policy still says no-show for it), inside the idempotency guard, with the appointment version the proposal saw: a row whose appointment changed since (another version, or no longer BOOKED) is SKIPPED with the reason, a row the calendar now refuses (slot taken, door closed, carrier suspended) is FAILED with the reason, the other rows still move. The plan is then APPLIED and can never be applied again (plan-already-applied); a plan past its expiry is refused (plan-expired) and a new one must be proposed. Every DockAppointmentRescheduled and DockAppointmentNoShow it raises carries initiated_by with your proposalId (default: the plan id), approvedBy and agentId. Needs an idempotencyKey.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -208,6 +208,9 @@
                 "failed": {
                   "type": "integer"
                 },
+                "noShow": {
+                  "type": "integer"
+                },
                 "reschedule": {
                   "type": "integer"
                 },
@@ -225,6 +228,7 @@
                 "rows",
                 "reschedule",
                 "unplaced",
+                "noShow",
                 "applied",
                 "failed",
                 "skipped"
@@ -1275,7 +1279,13 @@
             "arrivalToleranceMinutes": {
               "type": "integer"
             },
+            "lateArrivalGraceMinutes": {
+              "type": "integer"
+            },
             "maxWindowMinutes": {
+              "type": "integer"
+            },
+            "noShowAfterMinutes": {
               "type": "integer"
             },
             "noShowGraceMinutes": {
@@ -1289,7 +1299,9 @@
             "maxWindowMinutes",
             "slotGranularityMinutes",
             "arrivalToleranceMinutes",
-            "noShowGraceMinutes"
+            "noShowGraceMinutes",
+            "lateArrivalGraceMinutes",
+            "noShowAfterMinutes"
           ],
           "type": "object"
         },
@@ -2059,6 +2071,255 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "The late-arrival policy of a site (opt-in: the site sets lateArrivalGraceMinutes above 0 in its calendar settings; with 0, the default, the answer is status NO_ACTION and nothing is proposed). Give siteId. For the BOOKED appointments of the site that have not arrived and whose window started it returns ONE stored plan (id, one hour expiry, status PROPOSED): inside the grace (lateArrivalGraceMinutes after the window start) the next valid slot, like propose_reschedule_plan (RESCHEDULE rows, or UNPLACED rows with the reason); from the no-show instant (noShowAfterMinutes after the window start, default right after the grace) a MARK_NO_SHOW row, which frees the capacity of the door. Between the two nothing is proposed yet. horizonHours (default 72, at most 336) bounds the slot search. It changes NO appointment: nothing is moved and nothing is marked no-show unless a person approves the plan and apply_reschedule_plan runs it. Nothing late: status NO_ACTION, nothing stored.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "horizonHours": {
+          "description": "optional: a slot may start up to this many hours after now, 1..336 (default 72)",
+          "type": "integer"
+        },
+        "siteId": {
+          "description": "the site whose late appointments to look at",
+          "type": "string"
+        }
+      },
+      "required": [
+        "siteId"
+      ],
+      "type": "object"
+    },
+    "name": "propose_late_arrival_actions",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "appliedAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "expiresAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "planId": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "appointmentId": {
+                "type": "string"
+              },
+              "expectedVersion": {
+                "type": "integer"
+              },
+              "from": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": "object"
+              },
+              "outcome": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "position": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "to": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              }
+            },
+            "required": [
+              "position",
+              "appointmentId",
+              "expectedVersion",
+              "action",
+              "status",
+              "from",
+              "to",
+              "reason",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "noShow": {
+              "type": "integer"
+            },
+            "reschedule": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "integer"
+            },
+            "skipped": {
+              "type": "integer"
+            },
+            "unplaced": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rows",
+            "reschedule",
+            "unplaced",
+            "noShow",
+            "applied",
+            "failed",
+            "skipped"
+          ],
+          "type": "object"
+        },
+        "trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "closureId": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "doorCode": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "doorCode",
+            "from",
+            "to",
+            "closureId"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "planId",
+        "siteId",
+        "kind",
+        "status",
+        "trigger",
+        "createdAt",
+        "expiresAt",
+        "appliedAt",
+        "version",
+        "summary",
+        "rows",
+        "note"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "A door loses its capacity (closed for maintenance, an interlock tripped): propose how to move the BOOKED appointments on it. Give siteId and either doorCode with from and to (RFC 3339, at most 14 days) — call this BEFORE scheduling the closure, which is refused while appointments cover it — or the closureId of a scheduled closure. Returns ONE stored plan with an id, an expiry (one hour) and status PROPOSED: per affected appointment the earliest valid slot of the same length on any door of the site that takes its direction, never before its own window start or now, found with the calendar's availability and the same booking rules (a door listed free here can still be refused at apply time if the slot was taken meanwhile); and, as UNPLACED rows, the appointments that cannot be placed with the reason (NO_SLOT_IN_HORIZON, NO_DOOR_FOR_DIRECTION, CARRIER_SUSPENDED, NOT_RESCHEDULABLE). horizonHours (default 72, at most 336) bounds the search: a slot may start up to that many hours after the appointment's own earliest start. It changes NO appointment, door or calendar: show the plan to a person, and only a person's approval may lead to apply_reschedule_plan. When nothing is affected the answer is status NO_ACTION with no planId and nothing is stored.",
     "inputSchema": {
       "additionalProperties": false,
@@ -2238,6 +2499,9 @@
             "failed": {
               "type": "integer"
             },
+            "noShow": {
+              "type": "integer"
+            },
             "reschedule": {
               "type": "integer"
             },
@@ -2255,6 +2519,7 @@
             "rows",
             "reschedule",
             "unplaced",
+            "noShow",
             "applied",
             "failed",
             "skipped"

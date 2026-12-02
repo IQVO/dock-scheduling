@@ -120,7 +120,7 @@ func (s *Service) ProposeReschedulePlan(ctx context.Context, cmd ProposePlanComm
 		if err != nil {
 			return err
 		}
-		return s.storePlan(ctx, site, dockplan.CapacityDrop, trig, cal, affected, lanes, now, horizon, &out)
+		return s.storePlan(ctx, site, dockplan.CapacityDrop, trig, cal, planInput{subjects: affected, lanes: lanes, now: now, horizon: horizon}, &out)
 	})
 	return out, err
 }
@@ -164,6 +164,11 @@ func (s *Service) subjectOf(ctx context.Context, id string) (dockplan.Subject, e
 	if err != nil {
 		return dockplan.Subject{}, err
 	}
+	return s.subjectFrom(ctx, id, a)
+}
+
+// subjectFrom reads a loaded appointment as a planner subject.
+func (s *Service) subjectFrom(ctx context.Context, id string, a *dockappointment.DockAppointment) (dockplan.Subject, error) {
 	w := a.Window()
 	subj := dockplan.Subject{ID: id, Version: a.Version(), State: a.State(), Direction: a.Direction(), Door: a.DoorCode(), Start: w.Start(), End: w.End()}
 	switch err := s.checkCarrierMayBook(ctx, a.Carrier().SCAC()); {
@@ -212,28 +217,44 @@ func (s *Service) lanesOf(ctx context.Context, site shared.SiteID, cal *dockcale
 	return lanes, nil
 }
 
+// planInput is what a proposal is made of: the appointments to place on the
+// lanes, the ones to propose no-show for, the instant and the search horizon.
+type planInput struct {
+	subjects []dockplan.Subject
+	noShows  []dockplan.Subject
+	lanes    []dockplan.Lane
+	now      time.Time
+	horizon  time.Duration
+}
+
 // storePlan runs the planner and stores its proposal as one plan row set.
-func (s *Service) storePlan(ctx context.Context, site shared.SiteID, kind dockplan.Kind, trig dockplan.Trigger, cal *dockcalendar.DockCalendar, subjects []dockplan.Subject, lanes []dockplan.Lane, now time.Time, horizon time.Duration, out *views.PlanView) error {
-	prop := dockplan.Propose(dockplan.Request{Subjects: subjects, Lanes: lanes, Now: now, Granularity: cal.Settings().Granularity(), Horizon: horizon})
-	plan, err := dockplan.New(s.d.PlanIDs.NewPlanID(), site.String(), kind, trig, rowsOf(prop), now, PlanTTL)
+func (s *Service) storePlan(ctx context.Context, site shared.SiteID, kind dockplan.Kind, trig dockplan.Trigger, cal *dockcalendar.DockCalendar, in planInput, out *views.PlanView) error {
+	prop := dockplan.Propose(dockplan.Request{Subjects: in.subjects, Lanes: in.lanes, Now: in.now, Granularity: cal.Settings().Granularity(), Horizon: in.horizon})
+	plan, err := dockplan.New(s.d.PlanIDs.NewPlanID(), site.String(), kind, trig, rowsOf(prop, in.noShows), in.now, PlanTTL)
 	if err != nil {
 		return err
 	}
 	if err := s.d.Plans.Insert(ctx, plan); err != nil {
 		return err
 	}
-	*out = toPlanView(plan, now)
+	*out = toPlanView(plan, in.now)
 	return nil
 }
 
 // rowsOf numbers the proposal: the placements first (the apply order), then
-// what could not be placed.
-func rowsOf(p dockplan.Proposal) []dockplan.Row {
-	rows := make([]dockplan.Row, 0, len(p.Placements)+len(p.Refusals))
+// the no-show rows, then what could not be placed.
+func rowsOf(p dockplan.Proposal, noShows []dockplan.Subject) []dockplan.Row {
+	rows := make([]dockplan.Row, 0, len(p.Placements)+len(noShows)+len(p.Refusals))
 	for _, pl := range p.Placements {
 		rows = append(rows, dockplan.Row{
 			Position: len(rows) + 1, AppointmentID: pl.Subject.ID, ExpectedVersion: pl.Subject.Version, Action: dockplan.Reschedule,
 			FromDoor: pl.Subject.Door, FromStart: pl.Subject.Start, FromEnd: pl.Subject.End, ToDoor: pl.Door, ToStart: pl.Start, ToEnd: pl.End,
+		})
+	}
+	for _, n := range noShows {
+		rows = append(rows, dockplan.Row{
+			Position: len(rows) + 1, AppointmentID: n.ID, ExpectedVersion: n.Version, Action: dockplan.MarkNoShow,
+			FromDoor: n.Door, FromStart: n.Start, FromEnd: n.End,
 		})
 	}
 	for _, r := range p.Refusals {
@@ -304,6 +325,8 @@ func summarise(rows []views.PlanRowView) views.PlanSummaryView {
 			sum.Reschedule++
 		case dockplan.Unplaced:
 			sum.Unplaced++
+		case dockplan.MarkNoShow:
+			sum.NoShow++
 		}
 		switch dockplan.RowStatus(r.Status) {
 		case dockplan.RowApplied:

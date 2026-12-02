@@ -23,6 +23,10 @@ func rowMove(pos int) dockplan.Row {
 	}
 }
 
+func rowNoShow(pos int) dockplan.Row {
+	return dockplan.Row{Position: pos, AppointmentID: "appt-4", ExpectedVersion: 1, Action: dockplan.MarkNoShow, FromDoor: "D1", FromStart: hm(8, 0), FromEnd: hm(9, 0)}
+}
+
 func rowUnplaced(pos int) dockplan.Row {
 	return dockplan.Row{Position: pos, AppointmentID: "appt-3", ExpectedVersion: 5, Action: dockplan.Unplaced, FromDoor: "D1", FromStart: hm(8, 0), FromEnd: hm(9, 0), Reason: dockplan.NoSlotInHorizon}
 }
@@ -125,11 +129,19 @@ func TestEveryRowIsHeldToItsActionShape(t *testing.T) {
 		"unplaced with an end":     mut(rowUnplaced, func(r *dockplan.Row) { r.ToEnd = hm(9, 0) }),
 		"unplaced no reason":       mut(rowUnplaced, func(r *dockplan.Row) { r.Reason = "" }),
 		"unplaced odd reason":      mut(rowUnplaced, func(r *dockplan.Row) { r.Reason = "WHY" }),
+		"no-show with a door":      mut(rowNoShow, func(r *dockplan.Row) { r.ToDoor = "D2" }),
+		"no-show with a start":     mut(rowNoShow, func(r *dockplan.Row) { r.ToStart = hm(9, 0) }),
+		"no-show with an end":      mut(rowNoShow, func(r *dockplan.Row) { r.ToEnd = hm(9, 0) }),
+		"no-show with a reason":    mut(rowNoShow, func(r *dockplan.Row) { r.Reason = dockplan.NoSlotInHorizon }),
+		"no-show no appointment":   mut(rowNoShow, func(r *dockplan.Row) { r.AppointmentID = "" }),
 	}
 	for name, r := range cases {
 		if _, err := dockplan.New(planID, "WH1", dockplan.CapacityDrop, dockplan.Trigger{}, []dockplan.Row{r}, hm(6, 0), ttl); !errors.Is(err, dockplan.ErrInvalidPlan) {
 			t.Errorf("%s: err = %v", name, err)
 		}
+	}
+	if p, err := dockplan.New(planID, "WH1", dockplan.LateArrival, dockplan.Trigger{}, []dockplan.Row{rowNoShow(1)}, hm(6, 0), ttl); err != nil || p.Rows()[0].Status != dockplan.RowPending {
+		t.Errorf("a no-show row is a pending action: %v", err)
 	}
 	for _, reason := range []dockplan.Reason{dockplan.NoDoorForDirection, dockplan.NoSlotInHorizon, dockplan.CarrierSuspended, dockplan.NotRescheduleable} {
 		r := rowUnplaced(1)

@@ -28,6 +28,7 @@ type Service interface {
 	// The reschedule plan (ADR 0016): propose stores a plan and changes no
 	// appointment; apply moves the appointments of a stored plan once.
 	ProposeReschedulePlan(ctx context.Context, cmd usecases.ProposePlanCommand) (views.PlanView, error)
+	ProposeLateArrivalActions(ctx context.Context, cmd usecases.LateArrivalCommand) (views.PlanView, error)
 	ApplyReschedulePlan(ctx context.Context, planID string) (views.PlanView, error)
 
 	// The carrier registry (ADR 0012).

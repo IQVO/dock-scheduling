@@ -3,10 +3,10 @@
 // adapter uses, built on the official MCP Go SDK and served over Streamable
 // HTTP only (separate binary, cmd/mcp; docs/adr/0007).
 //
-// Sixteen intent-level tools: seven reads (list_appointments, get_appointment,
+// Seventeen intent-level tools: seven reads (list_appointments, get_appointment,
 // get_door_availability, get_dock_calendar, list_at_risk_appointments,
-// list_carriers, get_carrier, all L1), one recommendation (propose_reschedule_plan,
-// L2: stores a plan, changes no appointment, ADR 0016) and eight writes
+// list_carriers, get_carrier, all L1), two recommendations (propose_reschedule_plan
+// and propose_late_arrival_actions, L2: store a plan, change no appointment, ADR 0016) and eight writes
 // (book_appointment, reschedule_appointment, cancel_appointment, report_eta,
 // register_carrier, suspend_carrier, reinstate_carrier, apply_reschedule_plan,
 // all L3) that carry optional agent attribution
@@ -45,8 +45,8 @@ const instructions = "Door calendar of the warehouse: every booked time window o
 	"(retry with the SAME key and arguments to get the same answer, never a second booking) and takes optional proposalId, " +
 	"approvedBy and agentId so the change is attributable to the agent that made it. " +
 	"When a door loses its capacity, propose_reschedule_plan (L2: changes nothing, stores ONE plan with the earliest valid slot per affected appointment and the ones it cannot place) " +
-	"and, once a person approved that exact plan, apply_reschedule_plan (L3, once, idempotencyKey). Arrival, check-in and door release are " +
-	"facts of yard-management and are never written here. Start with the plan_dock_booking prompt (reschedule_after_door_closure for a closed door)."
+	"and, once a person approved that exact plan, apply_reschedule_plan (L3, once, idempotencyKey). A site that opted into the late-arrival policy (OFF by default) also gets propose_late_arrival_actions (L2, the same kind of plan: the next slot inside the grace, a no-show that frees the door after it). Arrival, check-in and door release are " +
+	"facts of yard-management and are never written here. Start with the plan_dock_booking prompt (reschedule_after_door_closure for a closed door, handle_late_arrivals for late trucks)."
 
 // NewServer builds the MCP server for this bounded context with every tool,
 // resource and workflow prompt registered.
