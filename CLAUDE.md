@@ -7,8 +7,9 @@ owns the door calendar of every site: every booked window on every dock door,
 inbound and outbound, from booking through arrival to door release, the
 no-double-booking rule, door opening hours and closures, ETA-driven risk and
 no-shows. Aggregates `DockAppointment` and `DockCalendar`. Yard-management owns
-the physical yard (gate, trailers, doors in use). Six binaries: `cmd/api` (REST
+the physical yard (gate, trailers, doors in use). Seven binaries: `cmd/api` (REST
 `:8080`, in-process outbox relay, the Kafka consumers), `cmd/mcp` (MCP `:8090`),
+`cmd/a2a` (A2A agent `:8093`, ADR 0015),
 `cmd/projector` (`:8091`, only writer of the analytical database), `cmd/reports`
 (`:8092`, read-only reports), `cmd/relay` (optional stand-alone relay, health on `:8094`)
 and `cmd/sweep` (one-shot CronJob that triggers the no-show sweep over REST).
@@ -56,12 +57,15 @@ Design source: warehouse-docs `yard/model/model.yaml`.
 9. **Real Postgres and Kafka only.** `DATABASE_URL` and `KAFKA_BROKERS` are
    mandatory; `internal/adapters/outbound/memory` is a test double that no
    binary imports (`TestRuntimeBinaryHasNoInMemoryAdapters`).
-10. **No auth layer on REST or MCP** (fleet rule): never add bearer/JWT/API-key
+10. **No auth layer on REST, MCP or A2A** (fleet rule): never add bearer/JWT/API-key
     middleware (`TestNoAuthMiddlewareReintroduced`).
 11. **MCP authority** (ADR 0007): read tools L1, writes (book, reschedule,
     cancel, report ETA) L3 with a mandatory `initiated_by`; calendar changes
     and the sweep are not exposed over MCP
-    (`TestEveryMCPToolDeclaresAuthority`, `TestMCPWriteToolsAreAtLeastL3`).
+    (`TestEveryMCPToolDeclaresAuthority`, `TestMCPWriteToolsAreAtLeastL3`). The A2A agent (ADR 0015) has two
+    skills: `appointment_options` (L1) and `book_or_reschedule_appointment` (L3, the same book and reschedule
+    use cases as MCP, `via: a2a`); cancel, ETA reports, carrier writes and calendar changes are not delegable
+    (`TestA2AAdapterDependencyRule`, `TestNoOutboundA2AClient`).
 12. **An ADR comes first** for a new cross-context contract, a new consumed or
     published type, or any auth. ADRs live in `docs/adr/`.
 
