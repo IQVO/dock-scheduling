@@ -25,6 +25,7 @@ type Env struct {
 	Calendars    ports.CalendarRepo
 	Carriers     ports.CarrierRepo
 	Doors        ports.DoorView
+	Plans        ports.PlanRepo
 	Asns         ports.AsnView
 	Cutoffs      ports.CutoffView
 	Processed    ports.ProcessedEvents
@@ -43,6 +44,7 @@ func Run(t *testing.T, f Factory) {
 		"appointments": runAppointments, "paging": runPaging, "backstops": runBackstops, "door-override": runDoorOverride, "active": runActiveQueries, "ended-and-lock": runEndedAndLock, "active-by-asn": runActiveByAsnAndDoor, "calendars": runCalendars,
 		"calendar-updates": runCalendarUpdates, "doors": runDoors, "door-updates": runDoorUpdates, "door-gln": runDoorGLN, "asns": runAsns, "cutoffs": runCutoffs, "claims": runClaims, "idempotency": runIdempotency, "rollback": runRollback,
 		"carriers": runCarriers, "carrier-suspension": runCarrierSuspension, "carrier-reinstatement": runCarrierReinstatement, "carrier-paging": runCarrierPaging, "carrier-rollback": runCarrierRollback,
+		"plans": runPlans, "plan-rollback": runPlanRollback, "site-doors": runSiteDoors,
 	} {
 		t.Run(name, func(t *testing.T) { fn(t, f) })
 	}

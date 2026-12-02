@@ -76,6 +76,8 @@ where it has a door with a GLN. The mapping is one table (`internal/domain/stand
 
 A carrier fact raised by an MCP write also carries an optional `initiated_by` object in `data` (`via`, `proposal_id`, `approved_by`, `agent_id`); a REST write carries none.
 
+**Attribution on appointment facts (ADR 0016).** `DockAppointmentBooked`, `DockAppointmentRescheduled`, `DockAppointmentCancelled`, `DockAppointmentNoShow` and `DockAppointmentAtRisk` carry the same optional `initiated_by` object in `data` when an agent made the change (`via` is `mcp` or `a2a`). A REST write, a yard policy and the no-show sweep carry none, and the field is then absent (never null), so those payloads are unchanged. It is a `data` field, not a CloudEvents extension attribute.
+
 Stream: `integration + analytics twin` is `warehouse.dock-scheduling.events` plus the same message on
 `warehouse.dock-scheduling.analytics`; `analytics only` is the analytics topic alone.
 

@@ -32,7 +32,7 @@ type fixedClock struct{ now time.Time }
 
 func (c *fixedClock) Now() time.Time { return c.now }
 
-type seqIDs struct{ appt, closure int }
+type seqIDs struct{ appt, closure, plan int }
 
 func (f *seqIDs) NewAppointmentID() string {
 	f.appt++
@@ -43,6 +43,13 @@ func (f *seqIDs) NewClosureID() string {
 	f.closure++
 	return fmt.Sprintf("clo-%08x-e89b-12d3-a456-426614174001", f.closure)
 }
+
+func (f *seqIDs) NewPlanID() string {
+	f.plan++
+	return fmt.Sprintf("plan-%08x-e89b-12d3-a456-426614174002", f.plan)
+}
+
+func planN(n int) string { return fmt.Sprintf("plan-%08x-e89b-12d3-a456-426614174002", n) }
 
 func apptN(n int) string { return fmt.Sprintf("appt-%08x-e89b-12d3-a456-426614174000", n) }
 
@@ -73,6 +80,11 @@ func (r *recordingService) ReportEta(ctx context.Context, cmd usecases.EtaComman
 	return r.Service.ReportEta(ctx, cmd)
 }
 
+func (r *recordingService) ApplyReschedulePlan(ctx context.Context, planID string) (views.PlanView, error) {
+	r.initiators = append(r.initiators, usecases.InitiatorFrom(ctx))
+	return r.Service.ApplyReschedulePlan(ctx, planID)
+}
+
 func (r *recordingService) RegisterCarrier(ctx context.Context, cmd usecases.RegisterCarrierCommand) (views.CarrierResult, error) {
 	r.initiators = append(r.initiators, usecases.InitiatorFrom(ctx))
 	return r.Service.RegisterCarrier(ctx, cmd)
@@ -101,9 +113,10 @@ type harness struct {
 }
 
 func newDeps(store *memory.Store, clock *fixedClock) (*recordingService, inboundmcp.Deps) {
+	ids := &seqIDs{}
 	svc := &recordingService{Service: usecases.New(usecases.Deps{
 		Appointments: store.Appointments(), Calendars: store.Calendars(), Carriers: store.Carriers(), Doors: store.Doors(), Asns: store.Asns(), Cutoffs: store.Cutoffs(),
-		Processed: store, Events: store, Metrics: &memory.Metrics{}, IDs: &seqIDs{}, Clock: clock, UoW: store,
+		Processed: store, Events: store, Metrics: &memory.Metrics{}, IDs: ids, Clock: clock, UoW: store, Plans: store.Plans(), PlanIDs: ids,
 	})}
 	return svc, inboundmcp.Deps{
 		Service:     svc,

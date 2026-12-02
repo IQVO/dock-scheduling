@@ -48,7 +48,7 @@ func runCalendarUpdates(t *testing.T, f Factory) {
 	ctx := context.Background()
 	e := f(t)
 	cal, _ := e.Calendars.Get(ctx, "WH1")
-	if err := cal.DeclareSettings(dockcalendar.Settings{MaxWindowMinutes: 120, SlotGranularityMinutes: 30, ArrivalToleranceMinutes: 5, NoShowGraceMinutes: 90}); err != nil {
+	if err := cal.DeclareSettings(dockcalendar.Settings{MaxWindowMinutes: 120, SlotGranularityMinutes: 30, ArrivalToleranceMinutes: 5, NoShowGraceMinutes: 90, LateArrivalGraceMinutes: 30, NoShowAfterMinutes: 45}); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.Calendars.Save(ctx, cal, 0); err != nil {
@@ -65,7 +65,7 @@ func runCalendarUpdates(t *testing.T, f Factory) {
 		t.Fatal(err)
 	}
 	final, _ := e.Calendars.Get(ctx, "WH1")
-	if final.Version() != 2 || len(final.Closures()) != 1 || final.Closures()[0].Door != "D1" || final.Settings().NoShowGraceMinutes != 90 {
+	if final.Version() != 2 || len(final.Closures()) != 1 || final.Closures()[0].Door != "D1" || final.Settings().NoShowGraceMinutes != 90 || final.Settings().LateArrivalGraceMinutes != 30 || final.Settings().NoShowAfterMinutes != 45 {
 		t.Fatalf("final calendar = %+v", final.Snapshot())
 	}
 }

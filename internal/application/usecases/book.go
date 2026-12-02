@@ -23,6 +23,8 @@ import (
 type Deps struct {
 	Appointments ports.AppointmentRepo
 	Calendars    ports.CalendarRepo
+	Plans        ports.PlanRepo  // optional: only the reschedule-plan use cases need it (ADR 0016)
+	PlanIDs      ports.PlanIDGen // optional, with Plans
 	Carriers     ports.CarrierRepo
 	Doors        ports.DoorView
 	Asns         ports.AsnView

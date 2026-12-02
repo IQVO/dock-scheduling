@@ -9,15 +9,11 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 )
 
-// initiatedByData is the optional `initiated_by` object of a carrier fact
-// (fleet agent-authority rule): which agent surface made the change and the
-// attribution labels its caller supplied. It is omitted for REST writes.
-type initiatedByData struct {
-	Via        string `json:"via"`
-	ProposalID string `json:"proposal_id,omitempty"`
-	ApprovedBy string `json:"approved_by,omitempty"`
-	AgentID    string `json:"agent_id,omitempty"`
-}
+// initiatedByData is the optional `initiated_by` object of a carrier or
+// appointment fact (fleet agent-authority rule): which agent surface made the
+// change and the attribution labels its caller supplied. It is omitted for
+// REST writes.
+type initiatedByData = outbox.InitiatedBy
 
 // initiatedBy maps the initiator carried by the unit of work to its wire
 // object, or nil when the change was not agent-initiated.

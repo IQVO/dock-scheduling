@@ -12,6 +12,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockplan"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -71,6 +72,15 @@ func TestSlugsFollowTheRestRule(t *testing.T) {
 		"ErrInvalidCarrierName":       carrier.ErrInvalidCarrierName,
 		"ErrInvalidSuspensionReason":  carrier.ErrInvalidSuspensionReason,
 		"ErrCarrierNotFound":          carrier.ErrCarrierNotFound,
+		// The reschedule plan (ADR 0016): the slug is the REST rule too.
+		"ErrPlanNotFound":         dockplan.ErrPlanNotFound,
+		"ErrInvalidPlanID":        dockplan.ErrInvalidPlanID,
+		"ErrPlanAlreadyApplied":   dockplan.ErrPlanAlreadyApplied,
+		"ErrPlanExpired":          dockplan.ErrPlanExpired,
+		"ErrInvalidPlanRequest":   usecases.ErrInvalidPlanRequest,
+		"ErrInvalidBriefingQuery": usecases.ErrInvalidBriefingQuery,
+		"ErrUnknownClosure":       dockcalendar.ErrUnknownClosure,
+		"ErrClosureAlreadyLifted": dockcalendar.ErrClosureAlreadyLifted,
 	}
 	special := map[string]string{"ErrNotFound": "appointment-not-found", "ErrInvalidListQuery": "invalid-cursor"}
 	for name, err := range byRule {

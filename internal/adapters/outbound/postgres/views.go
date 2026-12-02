@@ -38,6 +38,28 @@ func (s *DoorStore) Door(ctx context.Context, code shared.DoorCode) (*dockappoin
 	return &dockappointment.Door{Code: code, Site: shared.SiteID(site), Flow: shared.DockFlow(flow), GLN: shared.GLN(gln)}, nil
 }
 
+// SiteDoors implements ports.DoorView.
+func (s *DoorStore) SiteDoors(ctx context.Context, site shared.SiteID) ([]*dockappointment.Door, error) {
+	rows, err := queryFor(ctx, s.pool).Query(ctx, `
+		SELECT d.door_code, d.dock_flow, COALESCE(d.gln, '') FROM doors d JOIN zones z ON z.zone_id = d.zone_id WHERE z.site_code = $1 ORDER BY d.door_code`, string(site))
+	if err != nil {
+		return nil, fmt.Errorf("list the doors of site %s: %w", site, err)
+	}
+	defer rows.Close()
+	var out []*dockappointment.Door
+	for rows.Next() {
+		var code, flow, gln string
+		if err := rows.Scan(&code, &flow, &gln); err != nil {
+			return nil, fmt.Errorf("scan a door of site %s: %w", site, err)
+		}
+		out = append(out, &dockappointment.Door{Code: shared.DoorCode(code), Site: site, Flow: shared.DockFlow(flow), GLN: shared.GLN(gln)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list the doors of site %s: %w", site, err)
+	}
+	return out, nil
+}
+
 // UpsertZone implements ports.DoorView.
 func (s *DoorStore) UpsertZone(ctx context.Context, zoneID, siteCode string) error {
 	_, err := queryFor(ctx, s.pool).Exec(ctx, `
