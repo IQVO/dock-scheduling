@@ -59,12 +59,13 @@ The ADR bodies in `docs/adr/` are not edited by this status update: any sentence
 
 ## Workloads
 
-One image (`ghcr.io/iqvo/dock-scheduling`) carries six binaries; each workload selects one with `command: ["/app/<name>"]`. The image default entrypoint is `./api`.
+One image (`ghcr.io/iqvo/dock-scheduling`) carries seven binaries; each workload selects one with `command: ["/app/<name>"]`. The image default entrypoint is `./api`.
 
 | Workload (chart) | Binary | Port | Default | Probes |
 |---|---|---|---|---|
 | Deployment `component=api` | `/app/api`: REST, inline outbox relay, four Kafka consumers | 8080 (Service port 80) | always on | startup, liveness `GET /healthz`; readiness `GET /readyz` |
 | Deployment `component=mcp` | `/app/mcp` | 8090 | `mcp.enabled=false` | `GET /healthz`, `GET /readyz` |
+| Deployment `component=a2a` + Service `<release>-a2a` | `/app/a2a` (ADR 0015); the HTTPRoute `/api/a2a/dock-scheduling` rewritten to `/` goes through the Agent Router (no Kong annotation; parentRefs from the platform anchor `a2a.route.parentRefs`) | 8093 (Service port 8093) | `a2a.enabled=false` | `GET /healthz`, `GET /readyz` |
 | Deployment `component=relay` | `/app/relay` | 8094 (no Service) | `relay.enabled=false` | `GET /healthz` only |
 | Deployment `component=analytics-projector` | `/app/projector` | 8091 (no Service) | `analytics.enabled=false` | `/healthz`, `/readyz` |
 | Deployment `component=analytics-reports` + Service `<release>-reports` | `/app/reports` | 8092 (Service port 80) | `analytics.enabled=false` | `/healthz`, `/readyz` |
@@ -125,7 +126,7 @@ Every aggregate change writes its integration and analytics facts into the `outb
 - A failed pass logs `outbox relay pass failed` and retries after the interval; rows stay in the table.
 - A row that fails `OUTBOX_MAX_ATTEMPTS` (20) times is excluded from claims, logged once at ERROR (`outbox relay: row reached the attempt cap ...`) with `outbox_id`, `event_type`, `key`, `attempts`, and later rows overtake it (the per-key ordering trade-off of [ADR 0005](/docs/adr/0005-postgres-persistence-and-outbox)). Re-arm it after fixing the cause: `UPDATE outbox SET attempts = 0, next_attempt_at = now() WHERE id = <id>;`.
 - A row that can never be encoded (a payload that is not the publisher's envelope) is parked raw on `warehouse.dock-scheduling.events.dlq` as event type `outbox-poison`, never dropped on a broker hiccup.
-- `cmd/relay` is the same loop as its own Deployment (`relay.enabled=true`), for scaling the drain apart from the API. It is safe beside the inline relay. `cmd/mcp` starts no relay: the events of an MCP booking leave through the API's (or `cmd/relay`'s) relay, so keep one of them running whenever MCP is enabled.
+- `cmd/relay` is the same loop as its own Deployment (`relay.enabled=true`), for scaling the drain apart from the API. It is safe beside the inline relay. `cmd/mcp` and `cmd/a2a` start no relay: the events of an MCP or A2A booking leave through the API's (or `cmd/relay`'s) relay, so keep one of them running whenever MCP or A2A is enabled.
 
 ## Consumer failure behaviour and dead letters
 
@@ -142,6 +143,7 @@ Nothing in the service calls `POST /no-show-sweeps` on a timer. The chart's Cron
 ## Scaling and exposure
 
 - `autoscaling.api.enabled` adds an HPA (1 to 4 replicas at 70 % CPU, off by default). More than one api replica is safe by design (version-guarded writes, `SKIP LOCKED` relay, consumers dedupe on the event id) but has not been load-tested.
+- `cmd/a2a` is not HPA-scalable either (one replica; there is no `autoscaling.a2a` block).
 - `cmd/mcp` is deliberately not HPA-scalable: the Streamable HTTP handler keeps per-process session state and the Service has no session affinity.
 - Kong routes, when `gatewayApi.enabled` and `mcp.route.enabled` / `analytics.reports.route.enabled` are on: API under the context path, MCP at `/api/mcp/dock-scheduling` rewritten to `/mcp`, reports at `/api/dock-scheduling/reports` rewritten to `/reports`. There is no authentication anywhere; the boundary is the cluster and the gateway. On k3s only the API route is created (MCP and reports are off).
 - Pod hardening: non-root (uid 1000), read-only root filesystem, no privilege escalation, all capabilities dropped. The service writes nothing to disk.

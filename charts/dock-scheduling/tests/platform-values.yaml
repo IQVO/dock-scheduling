@@ -1,0 +1,23 @@
+# A mirror of the anchors of warehouse-infra helm-values/_platform.yaml that
+# decide WHICH Gateway a route family attaches to (ADR 0014 for A2A, ADR 0015
+# for MCP: REST on Kong, MCP and A2A on the Agent Router). render_test.sh renders
+# the chart with this file the way ArgoCD renders it with the real one; the real
+# file is checked too when PLATFORM_VALUES points at it.
+gatewayApi:
+  parentRefs: &gateway
+    - name: warehouse-gateway
+      namespace: kong
+      sectionName: http
+a2a:
+  route:
+    parentRefs: &agentRouterGateway
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http
+mcp:
+  route:
+    parentRefs: *agentRouterGateway
+analytics:
+  reports:
+    route:
+      parentRefs: *gateway

@@ -7,7 +7,7 @@ replicaCount: 1
 # (warehouse-infra overrides repository and tag with a content-derived
 # local-<hash> tag). `pullPolicy: IfNotPresent` is required there, or the
 # kubelet tries to pull from Docker Hub and ImagePullBackOffs. The same image
-# carries every binary: /app/api, /app/mcp, /app/relay, /app/projector,
+# carries every binary: /app/api, /app/mcp, /app/a2a, /app/relay, /app/projector,
 # /app/reports and /app/sweep; each workload picks one with
 # `command: ["/app/<name>"]`.
 image:
@@ -250,6 +250,57 @@ mcp:
     path: "/api/mcp/dock-scheduling"
     # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
     # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
+    parentRefs:
+      - name: ""
+        namespace: ""
+        sectionName: "http"
+  extraEnv: []
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+
+# --- A2A agent (docs/adr/0015) ---
+# The Agent2Agent agent (cmd/a2a, JSON-RPC over HTTP, two skills:
+# appointment_options L1 and book_or_reschedule_appointment L3). DISABLED by
+# default. Enabling it renders its own Deployment + Service (component=a2a)
+# over the same OLTP database, with GET /healthz and /readyz probes, command
+# /app/a2a. Env names in templates/a2a-deployment.yaml match cmd/a2a. It starts
+# no outbox relay and no Kafka consumer, but READS KAFKA_BROKERS for /readyz (the
+# relay that drains its outbox rows is the api's). No auth / API key: A2A agents
+# are unauthenticated fleet-wide. Ports taken: 8080 api, 8090 mcp, 8091
+# projector admin, 8092 reports, 8093 a2a, 8094 relay admin.
+a2a:
+  enabled: false
+  replicaCount: 1
+  # A2A_ADDR the binary listens on; keep in sync with service.targetPort.
+  httpAddr: ":8093"
+  # Absolute URL advertised on the Agent Card (A2A_AGENT_URL, mandatory in the
+  # binary). Empty defaults to this release's in-cluster Service DNS
+  # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can
+  # override it with the Agent Router path when the agent must be reachable
+  # off-cluster.
+  agentUrl: ""
+  service:
+    type: ClusterIP
+    port: 8093
+    targetPort: 8093
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
+  # /api/a2a/<context> rewritten to / (JSON-RPC root; the well-known agent card
+  # stays reachable under the same prefix). Off by default; warehouse-infra
+  # turns it on. parentRefs come from the platform anchor `a2a.route.parentRefs`
+  # of helm-values/_platform.yaml (the shared `agent-router` Gateway), never from
+  # gatewayApi.parentRefs (Kong): an empty name refuses to render.
+  route:
+    enabled: false
+    path: "/api/a2a/dock-scheduling"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's
+    # 15s default would cut long A2A calls and streamed (SSE) responses.
     timeouts:
       request: "0s"
     parentRefs:
