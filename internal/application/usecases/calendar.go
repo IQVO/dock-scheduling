@@ -72,6 +72,7 @@ func (s *Service) DeclareCalendarSettings(ctx context.Context, siteID string, se
 		err = cal.DeclareSettings(dockcalendar.Settings{
 			MaxWindowMinutes: settings.MaxWindowMinutes, SlotGranularityMinutes: settings.SlotGranularityMinutes,
 			ArrivalToleranceMinutes: settings.ArrivalToleranceMinutes, NoShowGraceMinutes: settings.NoShowGraceMinutes,
+			LateArrivalGraceMinutes: settings.LateArrivalGraceMinutes, NoShowAfterMinutes: settings.NoShowAfterMinutes,
 		})
 		if err != nil {
 			return err

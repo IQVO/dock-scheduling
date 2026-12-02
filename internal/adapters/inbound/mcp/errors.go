@@ -10,6 +10,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockplan"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -48,6 +49,19 @@ var errorCatalogue = []struct {
 	{usecases.ErrDoorNotFound, "door-not-found", replayRetryable},
 	{carrier.ErrCarrierNotFound, "carrier-not-found", replayRetryable},
 	{usecases.ErrPreconditionFailed, "precondition-failed", replayFinal},
+
+	// The reschedule plan (ADR 0016). A plan id is minted here and a plan is
+	// never deleted, so an unknown id is FINAL; an applied plan never becomes
+	// proposed again, so already-applied is FINAL; an expiry compares the
+	// service clock, so plan-expired is RETRYABLE (ADR 0014).
+	{dockplan.ErrPlanNotFound, "plan-not-found", replayFinal},
+	{dockplan.ErrInvalidPlanID, "invalid-plan-id", replayFinal},
+	{dockplan.ErrPlanAlreadyApplied, "plan-already-applied", replayFinal},
+	{dockplan.ErrPlanExpired, "plan-expired", replayRetryable},
+	{usecases.ErrInvalidPlanRequest, "invalid-plan-request", replayFinal},
+	{usecases.ErrInvalidBriefingQuery, "invalid-briefing-query", replayFinal},
+	{dockcalendar.ErrUnknownClosure, "unknown-closure", replayFinal},
+	{dockcalendar.ErrClosureAlreadyLifted, "closure-already-lifted", replayFinal},
 
 	// 409 on REST: conflicts and illegal states.
 	{dockappointment.ErrDoorDoubleBooked, "door-double-booked", replayRetryable},

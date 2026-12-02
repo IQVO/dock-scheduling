@@ -30,9 +30,9 @@ func (r *CalendarRepo) Get(ctx context.Context, site shared.SiteID) (*dockcalend
 	q := queryFor(ctx, r.pool)
 	snap := dockcalendar.Snapshot{SiteID: string(site)}
 	err := q.QueryRow(ctx, `
-		SELECT max_window_minutes, slot_granularity_minutes, arrival_tolerance_minutes, no_show_grace_minutes, version
+		SELECT max_window_minutes, slot_granularity_minutes, arrival_tolerance_minutes, no_show_grace_minutes, late_arrival_grace_minutes, no_show_after_minutes, version
 		FROM dock_calendars WHERE site_id = $1`, string(site)).
-		Scan(&snap.Settings.MaxWindowMinutes, &snap.Settings.SlotGranularityMinutes, &snap.Settings.ArrivalToleranceMinutes, &snap.Settings.NoShowGraceMinutes, &snap.Version)
+		Scan(&snap.Settings.MaxWindowMinutes, &snap.Settings.SlotGranularityMinutes, &snap.Settings.ArrivalToleranceMinutes, &snap.Settings.NoShowGraceMinutes, &snap.Settings.LateArrivalGraceMinutes, &snap.Settings.NoShowAfterMinutes, &snap.Version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dockcalendar.New(string(site))
 	}
@@ -135,8 +135,8 @@ func (r *CalendarRepo) Save(ctx context.Context, c *dockcalendar.DockCalendar, e
 func (r *CalendarRepo) writeHead(ctx context.Context, q querier, s dockcalendar.Snapshot, expected int64) error {
 	st := s.Settings
 	if expected == 0 {
-		_, err := q.Exec(ctx, `INSERT INTO dock_calendars (site_id, max_window_minutes, slot_granularity_minutes, arrival_tolerance_minutes, no_show_grace_minutes, version)
-			VALUES ($1,$2,$3,$4,$5,$6)`, s.SiteID, st.MaxWindowMinutes, st.SlotGranularityMinutes, st.ArrivalToleranceMinutes, st.NoShowGraceMinutes, s.Version)
+		_, err := q.Exec(ctx, `INSERT INTO dock_calendars (site_id, max_window_minutes, slot_granularity_minutes, arrival_tolerance_minutes, no_show_grace_minutes, late_arrival_grace_minutes, no_show_after_minutes, version)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, s.SiteID, st.MaxWindowMinutes, st.SlotGranularityMinutes, st.ArrivalToleranceMinutes, st.NoShowGraceMinutes, st.LateArrivalGraceMinutes, st.NoShowAfterMinutes, s.Version)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == codeUniqueViolation {
 			return dockappointment.ErrConcurrentUpdate
@@ -144,8 +144,8 @@ func (r *CalendarRepo) writeHead(ctx context.Context, q querier, s dockcalendar.
 		return err
 	}
 	tag, err := q.Exec(ctx, `UPDATE dock_calendars SET max_window_minutes=$2, slot_granularity_minutes=$3, arrival_tolerance_minutes=$4,
-			no_show_grace_minutes=$5, version=$6 WHERE site_id=$1 AND version=$7`,
-		s.SiteID, st.MaxWindowMinutes, st.SlotGranularityMinutes, st.ArrivalToleranceMinutes, st.NoShowGraceMinutes, s.Version, expected)
+			no_show_grace_minutes=$5, late_arrival_grace_minutes=$6, no_show_after_minutes=$7, version=$8 WHERE site_id=$1 AND version=$9`,
+		s.SiteID, st.MaxWindowMinutes, st.SlotGranularityMinutes, st.ArrivalToleranceMinutes, st.NoShowGraceMinutes, st.LateArrivalGraceMinutes, st.NoShowAfterMinutes, s.Version, expected)
 	if err != nil {
 		return err
 	}

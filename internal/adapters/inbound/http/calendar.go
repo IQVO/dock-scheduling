@@ -63,6 +63,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	v, err := s.Service.DeclareCalendarSettings(r.Context(), site, views.SettingsView{
 		MaxWindowMinutes: req.MaxWindowMinutes, SlotGranularityMinutes: req.SlotGranularityMinutes,
 		ArrivalToleranceMinutes: req.ArrivalToleranceMinutes, NoShowGraceMinutes: req.NoShowGraceMinutes,
+		LateArrivalGraceMinutes: req.LateArrivalGraceMinutes, NoShowAfterMinutes: req.NoShowAfterMinutes,
 	})
 	if err != nil {
 		writeError(w, r, err)

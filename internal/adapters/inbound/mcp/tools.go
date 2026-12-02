@@ -26,6 +26,8 @@ func (d Deps) registerTools(server *mcp.Server) {
 	d.registerReadTools(server)
 	d.registerWriteTools(server)
 	d.registerCarrierTools(server)
+	d.registerPlanTools(server)
+	d.registerBriefingTools(server)
 }
 
 func (d Deps) registerReadTools(server *mcp.Server) {
