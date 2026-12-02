@@ -1,3 +1,4 @@
+apply_reschedule_plan	false	true	L3
 book_appointment	false	false	L3
 cancel_appointment	false	true	L3
 get_appointment	true	false	L1
@@ -7,6 +8,7 @@ get_door_availability	true	false	L1
 list_appointments	true	false	L1
 list_at_risk_appointments	true	false	L1
 list_carriers	true	false	L1
+propose_reschedule_plan	true	false	L2
 register_carrier	false	false	L3
 reinstate_carrier	false	false	L3
 report_eta	false	false	L3

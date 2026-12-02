@@ -24,6 +24,7 @@ import (
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/memory"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
+	"github.com/claudioed/dock-scheduling/internal/application/views"
 )
 
 // TestFeatures runs every Gherkin feature in this directory.
@@ -52,7 +53,7 @@ func (c *wall) Now() time.Time { return c.now }
 
 // sequentialIDs mints appt-00000001-..., clo-00000001-... so scenarios have a
 // stable order of ids.
-type sequentialIDs struct{ appt, closure int }
+type sequentialIDs struct{ appt, closure, plan int }
 
 func (f *sequentialIDs) NewAppointmentID() string {
 	f.appt++
@@ -62,6 +63,11 @@ func (f *sequentialIDs) NewAppointmentID() string {
 func (f *sequentialIDs) NewClosureID() string {
 	f.closure++
 	return fmt.Sprintf("clo-%08x-e89b-12d3-a456-426614174001", f.closure)
+}
+
+func (f *sequentialIDs) NewPlanID() string {
+	f.plan++
+	return fmt.Sprintf("plan-%08x-e89b-12d3-a456-426614174002", f.plan)
 }
 
 // response is the last HTTP answer.
@@ -79,6 +85,9 @@ type world struct {
 	clock   *wall
 	svc     *usecases.Service
 	server  *httptest.Server
+
+	plan    views.PlanView // the last reschedule plan proposed or applied (ADR 0016)
+	planErr error          // the refusal of the last plan call, if any
 
 	appointments map[string]string // alias -> appointment id
 	closures     map[string]string // alias -> closure id
@@ -98,9 +107,11 @@ func (w *world) start() {
 	w.ctx = context.Background()
 	w.store, w.metrics = memory.NewStore(), &memory.Metrics{}
 	w.clock = &wall{now: time.Date(2030, 1, 7, 6, 0, 0, 0, time.UTC)}
+	ids := &sequentialIDs{}
 	w.svc = usecases.New(usecases.Deps{
 		Appointments: w.store.Appointments(), Calendars: w.store.Calendars(), Carriers: w.store.Carriers(), Doors: w.store.Doors(), Asns: w.store.Asns(),
-		Cutoffs: w.store.Cutoffs(), Processed: w.store, Events: w.store, Metrics: w.metrics, IDs: &sequentialIDs{}, Clock: w.clock, UoW: w.store,
+		Cutoffs: w.store.Cutoffs(), Processed: w.store, Events: w.store, Metrics: w.metrics, IDs: ids, Clock: w.clock, UoW: w.store,
+		Plans: w.store.Plans(), PlanIDs: ids,
 	})
 	w.server = httptest.NewServer(inboundhttp.NewRouter(&inboundhttp.Server{
 		Service: w.svc, Idempotency: w.store.Idempotency(), UoW: w.store, Now: w.clock.Now,
@@ -196,4 +207,5 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	registerStandardsSteps(sc, w)
 	registerAssertions(sc, w)
 	registerRulesSteps(sc, w)
+	registerPlanSteps(sc, w)
 }

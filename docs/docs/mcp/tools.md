@@ -9,11 +9,11 @@ description: "Every tool, resource and prompt of the dock-scheduling MCP server 
 
 `cmd/mcp` is a Model Context Protocol server over **Streamable HTTP only** (no stdio, no SSE endpoint of its own), served at `/mcp` and `/` on `MCP_ADDR` (default `:8090`). It drives the same use cases as the REST API. It is **unauthenticated** like the rest of the fleet (`TestNoAuthMiddlewareReintroduced` guards it): access control is the in-cluster boundary. The Kong route, when enabled, is `/api/mcp/dock-scheduling` rewritten to `/mcp`. The server is disabled by default in the chart (`mcp.enabled=false`).
 
-Source: `internal/adapters/inbound/mcp/tools.go`, `tools_read.go`, `tools_write.go`, `resources.go`, `prompts.go`, `authority.go`, [ADR 0007](/docs/adr/0007-mcp-server).
+Source: `internal/adapters/inbound/mcp/tools.go`, `tools_read.go`, `tools_write.go`, `tools_plans.go`, `resources.go`, `prompts.go`, `authority.go`, [ADR 0007](/docs/adr/0007-mcp-server).
 
 This page is written from the tool registrations in the code, not from a captured `tools/list` response; the speed rules for this site forbid running the binary. `TestMCPSurfaceSensorBites` and `TestEveryMCPToolDeclaresAuthority` in `internal/architecture` guard the registrations.
 
-Every tool declares an authority level in its `_meta` under `com.warehouse/authority`: **L1** reads facts and changes nothing; **L3** changes state, with a human confirmation held by the client and an attributable change (`TestMCPWriteToolsAreAtLeastL3`). Calendar settings, closures, operating hours and the no-show sweep are planner or cron operations and stay on REST: they are not tools.
+Every tool declares an authority level in its `_meta` under `com.warehouse/authority`: **L1** reads facts and changes nothing; **L2** recommends: it returns a proposal and changes no appointment, door or calendar ([ADR 0016](/docs/adr/0016-agent-planning-and-attribution)); **L3** changes state, with a human confirmation held by the client and an attributable change (`TestMCPWriteToolsAreAtLeastL3`). Calendar settings, closures, operating hours and the no-show sweep are planner or cron operations and stay on REST: they are not tools.
 
 Outputs mirror the REST bodies (camelCase, UTC RFC 3339 times, `null` for an absent optional value). A failing tool answers with the REST problem slug and detail (for example `door-double-booked`); infrastructure detail is never echoed.
 
@@ -45,6 +45,17 @@ Every write tool takes `idempotencyKey` (required, 1..128 printable ASCII; retry
 
 An appointment's arrival, check-in and door release are never tools: they are facts applied from the yard.
 
+## The reschedule plan (ADR 0016)
+
+A door loses its capacity (a repair, a tripped interlock). `propose_reschedule_plan` stores ONE plan and `apply_reschedule_plan` executes it once, after a person approved that exact plan. The slot logic is deterministic code (`internal/domain/dockplan`) over the calendar's own availability and the same booking rules as `reschedule_appointment`; no model runs inside the service.
+
+| Tool | Level | Annotations | Input fields | Effect |
+|---|---|---|---|---|
+| `propose_reschedule_plan` | **L2** | `readOnlyHint: true` | `siteId` (required); either `doorCode` + `from` + `to` (the closed window, at most 14 days) or `closureId`; `horizonHours` (optional, 1..336, default 72) | Returns ONE stored plan (`planId`, `expiresAt` one hour on, status `PROPOSED`): per affected active appointment of the door the earliest valid slot of the same length (`RESCHEDULE` row with `to`), never before its own window start or now and starting at most `horizonHours` after that; and the appointments that cannot be placed as `UNPLACED` rows with a `reason` (`NO_SLOT_IN_HORIZON`, `NO_DOOR_FOR_DIRECTION`, `CARRIER_SUSPENDED`, `NOT_RESCHEDULABLE`). Nothing affected: status `NO_ACTION`, no `planId`, nothing stored. It writes only the plan row; no appointment, door or calendar changes. Call it BEFORE scheduling the closure, which is refused while appointments cover it. |
+| `apply_reschedule_plan` | **L3** | `destructiveHint: true`, `idempotentHint: true` | `planId`, `idempotencyKey` (required); `proposalId` (default: the plan id), `approvedBy`, `agentId` | Runs the reschedule use case for every `RESCHEDULE` row in plan order, inside the idempotency guard, with the version the proposal saw. A row whose appointment changed since (another version, no longer `BOOKED`) is `SKIPPED` with the reason; a row the calendar now refuses is `FAILED` with the refusal; the others still move. The plan becomes `APPLIED` and can never be applied again (`plan-already-applied`); past its expiry it is refused (`plan-expired`). Every `DockAppointmentRescheduled` it raises carries `initiated_by`. |
+
+`plan-not-found`, `invalid-plan-id`, `invalid-plan-request`, `unknown-closure` and `closure-already-lifted` are the other typed refusals; their replay classes are in [ADR 0014](/docs/adr/0014-idempotency-replay-classes). The prompt `reschedule_after_door_closure` carries the procedure. The ops agent (a later change) reaches the plan through these tools; the A2A card keeps its two skills.
+
 ## Resources
 
 Scoped read models (L1 by nature, JSON), each backed by the same use case as the matching tool:
@@ -60,6 +71,7 @@ Scoped read models (L1 by nature, JSON), each backed by the same use case as the
 | Prompt | Purpose |
 |---|---|
 | `plan_dock_booking` | Procedure for booking or moving a carrier visit: read the calendar rules, find a free door window, check the ASN is on no other appointment, confirm with a person, book with an idempotency key, read the typed refusals. |
+| `reschedule_after_door_closure` | Procedure for a door that loses its capacity: propose ONE stored plan, show every row to a person, apply it once after approval, read the outcome row by row. |
 | `triage_at_risk_appointments` | Procedure for at-risk appointments: read the cause, compare the ETA with the window, propose a concrete reschedule, wait for confirmation, escalate when no ETA was reported. |
 
 ## Operating notes

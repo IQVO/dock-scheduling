@@ -19,6 +19,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockplan"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -50,6 +51,7 @@ type state struct {
 	doors        map[string]door
 	asns         map[string]asnRow
 	cutoffs      map[string][]repository.Cutoff
+	plans        map[string]dockplan.Snapshot
 	processed    map[string]struct{}
 	idempotency  map[string]repository.IdempotencyRecord
 	published    []any
@@ -59,7 +61,7 @@ type state struct {
 func newState() state {
 	return state{
 		appointments: map[string]dockappointment.Snapshot{}, calendars: map[string]dockcalendar.Snapshot{}, carriers: map[string]carrier.Snapshot{}, zones: map[string]string{},
-		doors: map[string]door{}, asns: map[string]asnRow{}, cutoffs: map[string][]repository.Cutoff{}, processed: map[string]struct{}{},
+		doors: map[string]door{}, asns: map[string]asnRow{}, cutoffs: map[string][]repository.Cutoff{}, plans: map[string]dockplan.Snapshot{}, processed: map[string]struct{}{},
 		idempotency: map[string]repository.IdempotencyRecord{},
 	}
 }
@@ -86,6 +88,9 @@ func (s state) clone() state {
 	}
 	for k, v := range s.cutoffs {
 		c.cutoffs[k] = v
+	}
+	for k, v := range s.plans {
+		c.plans[k] = v
 	}
 	for k, v := range s.processed {
 		c.processed[k] = v

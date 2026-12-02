@@ -107,6 +107,11 @@ The seven write tools run behind `usecases.Idempotency.Do` — a second copy of 
 | `invalid-argument` | FINAL | 422 | an argument the adapter itself refuses before any use case runs (a timestamp that is not RFC 3339) |
 | `invalid-initiator` | FINAL | 422 | the attribution labels are the request |
 | `invalid-appointment-id` | FINAL | 422 | the `appt-<uuid>` shape is the request |
+| `invalid-plan-id` | FINAL | 422 | the `plan-<uuid>` shape is the request (ADR 0016) |
+| `invalid-plan-request` | FINAL | 422 | what a plan proposal names (a closure or a door with a window, the horizon) is the request (ADR 0016) |
+| `plan-not-found` | FINAL | 404 | the plan id is minted here (`IDs.NewPlanID`) and a plan row is never deleted (ADR 0016) |
+| `plan-already-applied` | FINAL | 409 | a plan applies once: `APPLIED` is one-way, nothing reopens it (ADR 0016) |
+| `plan-expired` | RETRYABLE | 409 | the refusal compares the service clock with the plan's expiry; the default for a clock comparison is RETRYABLE (a released refusal costs one more execution, which is refused again). It reclassifies to FINAL if the expiry is ever made non-extendable AND the clock monotone, which this ADR does not claim (ADR 0016) |
 
 ### No OUTCOME today
 

@@ -32,18 +32,25 @@ var wantLevels = map[string]string{
 	// The carrier registry (ADR 0012): two reads, three writes.
 	"list_carriers": "L1", "get_carrier": "L1",
 	"register_carrier": "L3", "suspend_carrier": "L3", "reinstate_carrier": "L3",
+	// The reschedule plan (ADR 0016): one recommend tool (L2), one write (L3).
+	"propose_reschedule_plan": "L2", "apply_reschedule_plan": "L3",
 }
+
+// recommendTools return a proposal and change no appointment, door or calendar
+// (the stored plan is the proposal itself): L2, read-only annotated, no key.
+var recommendTools = []string{"propose_reschedule_plan"}
 
 // writeTools are the only tools allowed to change state; each is a verb of the
 // REST contract that carrier schedulers and dock planners already use.
 var writeTools = []string{
-	"book_appointment", "cancel_appointment", "register_carrier", "reinstate_carrier", "report_eta", "reschedule_appointment", "suspend_carrier",
+	"apply_reschedule_plan", "book_appointment", "cancel_appointment", "register_carrier", "reinstate_carrier", "report_eta", "reschedule_appointment", "suspend_carrier",
 }
 
 // maxTools is the tool budget: the charter's eight plus the ninth D-6 names,
-// plus the five carrier registry tools of ADR 0012 (which amends ADR 0007).
-// Raising it is a deliberate, reviewed act: an ADR amendment.
-const maxTools = 14
+// plus the five carrier registry tools of ADR 0012 (which amends ADR 0007),
+// plus the two reschedule plan tools of ADR 0016. Raising it is a deliberate,
+// reviewed act: an ADR amendment.
+const maxTools = 16
 
 // outOfScopeWords must never appear in a tool name: arrival, check-in and door
 // release are yard facts applied from Kafka (decision: "physical facts owned by
@@ -101,9 +108,12 @@ func checkToolMetadata(t *testing.T, tool *sdk.Tool) {
 		return
 	}
 	level, _ := tool.Meta[authorityKey].(string)
-	if slices.Contains(writeTools, tool.Name) {
+	switch {
+	case slices.Contains(writeTools, tool.Name):
 		checkWriteTool(t, tool, level)
-	} else {
+	case slices.Contains(recommendTools, tool.Name):
+		checkRecommendTool(t, tool, level)
+	default:
 		checkReadTool(t, tool, level)
 	}
 }
@@ -115,6 +125,16 @@ func checkWriteTool(t *testing.T, tool *sdk.Tool, level string) {
 	}
 	if !tool.Annotations.IdempotentHint {
 		t.Errorf("write tool %q takes an idempotency key, so it is idempotent", tool.Name)
+	}
+}
+
+func checkRecommendTool(t *testing.T, tool *sdk.Tool, level string) {
+	t.Helper()
+	if !tool.Annotations.ReadOnlyHint || level != "L2" {
+		t.Errorf("recommend tool %q must be annotated read-only (it changes no appointment) and declare L2: %+v %q", tool.Name, tool.Annotations, level)
+	}
+	if tool.Annotations.DestructiveHint != nil && *tool.Annotations.DestructiveHint {
+		t.Errorf("recommend tool %q is annotated destructive", tool.Name)
 	}
 }
 
@@ -152,9 +172,9 @@ func checkToolArguments(t *testing.T, tool *sdk.Tool) {
 	}
 }
 
-// The reads and writes of decision D-6 and the carrier registry (ADR 0012),
-// none more: this is the test that fails when a fifteenth tool, or a state
-// change on a read tool, appears.
+// The reads and writes of decision D-6, the carrier registry (ADR 0012) and
+// the reschedule plan (ADR 0016), none more: this is the test that fails when
+// a seventeenth tool, or a state change on a read tool, appears.
 func TestWriteToolsAreExactlyTheBookingVerbs(t *testing.T) {
 	var writes []string
 	for _, tool := range listTools(t, newHarness(t)) {

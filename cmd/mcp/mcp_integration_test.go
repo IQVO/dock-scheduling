@@ -31,9 +31,10 @@ import (
 var _ = tckafka.Run
 
 const (
-	door = "WH1-DOCK-IN-01"
-	asn  = "ASN-IT-1"
-	asn2 = "ASN-IT-2"
+	door  = "WH1-DOCK-IN-01"
+	door2 = "WH1-DOCK-IN-02"
+	asn   = "ASN-IT-1"
+	asn2  = "ASN-IT-2"
 )
 
 // server is a started cmd/mcp.
@@ -117,8 +118,10 @@ func seedReferenceData(t *testing.T, databaseURL string) {
 	if err := doors.UpsertZone(ctx, "zone-WH1-in", "WH1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := doors.UpsertDoor(ctx, door, "zone-WH1-in", shared.DockFlow("Inbound"), ""); err != nil {
-		t.Fatal(err)
+	for _, code := range []string{door, door2} {
+		if err := doors.UpsertDoor(ctx, code, "zone-WH1-in", shared.DockFlow("Inbound"), ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, n := range []string{asn, asn2} {
 		if err := postgres.NewAsnStore(pool).Register(ctx, n, time.Now()); err != nil {
@@ -219,7 +222,7 @@ func TestMCP_RealPostgres(t *testing.T) {
 
 	t.Run("probes answer and the MCP endpoint is on both paths", j.probes)
 	t.Run("the stateless 2026-07-28 handshake is served and no session is issued", j.stateless)
-	t.Run("tools/list carries fourteen tools, each with an authority level", j.tools)
+	t.Run("tools/list carries sixteen tools, each with an authority level", j.tools)
 	t.Run("a booking writes the aggregate, the outbox rows and the idempotency key", j.book)
 	t.Run("the same key replays the stored answer and writes nothing", j.replay)
 	t.Run("the same key with other arguments is refused", j.keyReused)
@@ -227,6 +230,7 @@ func TestMCP_RealPostgres(t *testing.T) {
 	t.Run("reads see the booking", j.reads)
 	t.Run("report_eta, a stale expectedVersion and reschedule", j.etaAndReschedule)
 	t.Run("the carrier registry over Postgres: register, suspend refuses a booking, reinstate", j.carriers)
+	t.Run("a door closes: one stored plan, applied once, the appointment moves and its fact carries initiated_by", j.reschedulePlan)
 	t.Run("cancel closes the appointment and enqueues the fact", j.cancel)
 	t.Run("run returns nil within a bound once the context is cancelled", j.shutdown)
 }
@@ -299,6 +303,7 @@ func (j *journey) tools(t *testing.T) {
 		"list_at_risk_appointments": "L1",
 		"book_appointment":          "L3", "reschedule_appointment": "L3", "cancel_appointment": "L3", "report_eta": "L3",
 		"list_carriers": "L1", "get_carrier": "L1", "register_carrier": "L3", "suspend_carrier": "L3", "reinstate_carrier": "L3", // ADR 0012
+		"propose_reschedule_plan": "L2", "apply_reschedule_plan": "L3", // ADR 0016
 	}
 	got := map[string]string{}
 	for tool, err := range j.session.Tools(context.Background(), nil) {
@@ -481,4 +486,53 @@ func (j *journey) shutdown(t *testing.T) {
 	if got := j.srv.status(t, "/healthz"); got != 0 {
 		t.Errorf("GET /healthz after the stop = %d, want a refused connection", got)
 	}
+}
+
+// reschedulePlan drives the capacity-drop plan over real Postgres (ADR 0016):
+// the plan row and its rows are stored, applying moves the appointment through
+// the reschedule use case, the second apply is refused, and the fact the move
+// raised carries initiated_by with the plan id.
+func (j *journey) reschedulePlan(t *testing.T) {
+	from, to := j.start.Add(24*time.Hour), j.start.Add(26*time.Hour)
+	booked := j.ok(t, "book_appointment", j.bookArgs("it-plan-book", map[string]any{
+		"windowStart": from.Format(time.RFC3339), "windowEnd": to.Format(time.RFC3339), "asnNumbers": []string{asn2},
+	}))
+	id, _ := booked["appointment"].(map[string]any)["appointmentId"].(string)
+
+	plan := j.ok(t, "propose_reschedule_plan", map[string]any{"siteId": "WH1", "doorCode": door, "from": from.Format(time.RFC3339), "to": to.Format(time.RFC3339)})
+	planID, _ := plan["planId"].(string)
+	rows, _ := plan["rows"].([]any)
+	if !strings.HasPrefix(planID, "plan-") || plan["status"] != "PROPOSED" || len(rows) != 1 {
+		t.Fatalf("plan = %v", plan)
+	}
+	if to, _ := rows[0].(map[string]any)["to"].(map[string]any); to["doorCode"] != door2 {
+		t.Fatalf("row = %v, want a move to %s", rows[0], door2)
+	}
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM reschedule_plans p JOIN reschedule_plan_rows r USING (plan_id) WHERE p.plan_id = $1 AND p.status = 'PROPOSED' AND r.status = 'PENDING'`, planID); n != 1 {
+		t.Errorf("stored pending plan rows = %d, want 1", n)
+	}
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM dock_appointments WHERE appointment_id = $1 AND door_code = $2 AND version = 1`, id, door); n != 1 {
+		t.Errorf("a proposal must leave the appointment on %s at version 1", door)
+	}
+
+	applied := j.ok(t, "apply_reschedule_plan", map[string]any{"planId": planID, "idempotencyKey": "it-plan-apply", "approvedBy": "lead-7", "agentId": "ops-agent"})
+	if p, _ := applied["plan"].(map[string]any); p["status"] != "APPLIED" || applied["replayed"] == true {
+		t.Fatalf("apply = %v", applied)
+	}
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM dock_appointments WHERE appointment_id = $1 AND door_code = $2 AND version = 2`, id, door2); n != 1 {
+		t.Errorf("the appointment must be on %s at version 2", door2)
+	}
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM reschedule_plans p JOIN reschedule_plan_rows r USING (plan_id) WHERE p.plan_id = $1 AND p.status = 'APPLIED' AND p.version = 2 AND r.status = 'APPLIED'`, planID); n != 1 {
+		t.Errorf("stored applied plan rows = %d, want 1", n)
+	}
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentRescheduled' AND payload->'data'->'initiated_by'->>'via' = 'mcp' AND payload->'data'->'initiated_by'->>'proposal_id' = $2 AND payload->'data'->'initiated_by'->>'approved_by' = 'lead-7' AND payload->'data'->'initiated_by'->>'agent_id' = 'ops-agent'`, id, planID); n != 1 {
+		t.Errorf("DockAppointmentRescheduled facts attributed to the plan = %d, want 1", n)
+	}
+	j.refused(t, "plan-already-applied", "apply_reschedule_plan", map[string]any{"planId": planID, "idempotencyKey": "it-plan-apply-2"})
+	replay := j.ok(t, "apply_reschedule_plan", map[string]any{"planId": planID, "idempotencyKey": "it-plan-apply", "approvedBy": "lead-7", "agentId": "ops-agent"})
+	if replay["replayed"] != true {
+		t.Errorf("the same key must replay the stored answer: %v", replay)
+	}
+	// Leave the journey as it found it: the visit goes away so the later steps see one appointment.
+	j.ok(t, "cancel_appointment", map[string]any{"appointmentId": id, "reason": "SITE_REQUEST", "idempotencyKey": "it-plan-cancel"})
 }

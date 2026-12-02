@@ -359,3 +359,19 @@ routes are served by the separate `reports` binary from the analytical database.
 - **Main flow:** lock and load the carrier, check `If-Match`, `carrier.Reinstate` (`ErrCarrierNotSuspended`), save and enqueue `CarrierReinstated`.
 - **Events emitted:** `CarrierReinstated`.
 - **Idempotency:** `Idempotency-Key`.
+
+## ProposeReschedulePlan
+
+- **Actor / trigger:** a dock planner or the ops agent when a door loses its capacity (MCP `propose_reschedule_plan`, L2).
+- **Inbound adapter:** MCP only (ADR 0016); no REST route, no A2A skill.
+- **Main flow:** resolve the closed door and window (the command's, or a scheduled closure's), check the door belongs to the site (`ErrUnknownDoor`), load the active appointments of the door that overlap the window, read every door of the site as a lane of free windows (`DockCalendar.Availability` over the active appointments, the closed window counted busy), mark appointments of suspended carriers, run the pure planner (`dockplan.Propose`: earliest slot of the same length, never before the window start or now, within the horizon, door of the right flow, ties to the own door then the lower code) and store the proposal as a `reschedule_plans` row set with an expiry one hour on. Changes no appointment and raises no event.
+- **Errors:** `ErrInvalidPlanRequest`, `ErrInvalidSiteID`, `ErrInvalidDoorCode`, `ErrUnknownDoor`, `ErrUnknownClosure`, `ErrClosureAlreadyLifted`.
+- **Result:** the plan, or status `NO_ACTION` (nothing stored) when no appointment is affected.
+
+## ApplyReschedulePlan
+
+- **Actor / trigger:** the caller after a person approved the plan (MCP `apply_reschedule_plan`, L3).
+- **Inbound adapter:** MCP only, inside `usecases.Idempotency.Do`.
+- **Main flow:** lock the plan row, refuse an applied plan (`ErrPlanAlreadyApplied`) or one at or past its expiry (`ErrPlanExpired`); for each `RESCHEDULE` row in order lock the appointment, skip the row when its version or state is no longer the proposed one, else run `RescheduleAppointment` with that version: a business refusal marks the row `FAILED`, anything else aborts and rolls the apply back. Complete the plan (`APPLIED`, version 2). The context's initiator is stamped on every `DockAppointmentRescheduled` as `initiated_by`.
+- **Errors:** `ErrInvalidPlanID`, `ErrPlanNotFound`, `ErrPlanAlreadyApplied`, `ErrPlanExpired`.
+- **Events emitted:** one `DockAppointmentRescheduled` per row that moved.

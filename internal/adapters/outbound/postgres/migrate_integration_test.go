@@ -21,7 +21,11 @@ import (
 var allTables = []string{
 	"dock_appointments", "asn_claims", "dock_calendars", "calendar_operating_hours", "calendar_closures",
 	"zones", "doors", "asns", "cutoff_schedules", "cutoffs", "processed_events", "outbox", "idempotency_keys", "carriers",
+	"reschedule_plans", "reschedule_plan_rows",
 }
+
+// latestMigration is the version of the newest migration pair in migrations/.
+const latestMigration = 5
 
 func connect(t *testing.T, url string) (*pgx.Conn, context.Context) {
 	t.Helper()
@@ -59,8 +63,8 @@ func TestMigrationsApplyAndAreIdempotent(t *testing.T) {
 		}
 	}
 	var version int
-	if err := conn.QueryRow(ctx, `SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != 4 {
-		t.Fatalf("schema_migrations version = %d %v, want 4", version, err)
+	if err := conn.QueryRow(ctx, `SELECT version FROM schema_migrations`).Scan(&version); err != nil || version != latestMigration {
+		t.Fatalf("schema_migrations version = %d %v, want %d", version, err, latestMigration)
 	}
 }
 
@@ -149,8 +153,8 @@ func TestMigration0004AddsTheDoorGLNAndGoesDownCleanly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("down one step: %v", err)
+	if err := m.Migrate(3); err != nil {
+		t.Fatalf("down to 0003: %v", err)
 	}
 	_, _ = m.Close()
 	if hasGLN() {
@@ -165,5 +169,60 @@ func TestMigration0004AddsTheDoorGLNAndGoesDownCleanly(t *testing.T) {
 	}
 	if !hasGLN() {
 		t.Fatal("doors.gln missing after the second up")
+	}
+}
+
+// Migration 0005 (ADR 0016) is two new tables: the plan and its rows. The rows
+// follow the plan (ON DELETE CASCADE), an unplaced row needs a reason and its
+// down step removes exactly the two tables, leaving 0004 as it was.
+func TestMigration0005AddsThePlanTablesAndGoesDownCleanly(t *testing.T) {
+	url := pgtest.EmptyURL(t)
+	if err := postgres.RunMigrations(url); err != nil {
+		t.Fatal(err)
+	}
+	conn, ctx := connect(t, url)
+	const planID = "plan-123e4567-e89b-12d3-a456-426614174000"
+	if _, err := conn.Exec(ctx, `INSERT INTO reschedule_plans (plan_id, site_id, kind, status, created_at, expires_at, version) VALUES ('plan-1', 'WH1', 'CAPACITY_DROP', 'PROPOSED', now(), now() + interval '1 hour', 1)`); err == nil {
+		t.Fatal("a plan id that is not plan-<uuid> must be refused")
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO reschedule_plans (plan_id, site_id, kind, status, created_at, expires_at, version) VALUES ($1, 'WH1', 'CAPACITY_DROP', 'APPLIED', now(), now() + interval '1 hour', 1)`, planID); err == nil {
+		t.Fatal("an APPLIED plan without an application time must be refused")
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO reschedule_plans (plan_id, site_id, kind, status, created_at, expires_at, version) VALUES ($1, 'WH1', 'CAPACITY_DROP', 'PROPOSED', now(), now() + interval '1 hour', 1)`, planID); err != nil {
+		t.Fatalf("a proposed plan: %v", err)
+	}
+	row := `INSERT INTO reschedule_plan_rows (plan_id, position, appointment_id, expected_version, action, from_door, from_start, from_end, reason, status) VALUES ($1, $2, 'appt-1', 1, $3, 'D1', now(), now() + interval '1 hour', $4, $5)`
+	if _, err := conn.Exec(ctx, row, planID, 1, "UNPLACED", "", "NOT_PLANNED"); err == nil {
+		t.Fatal("an UNPLACED row without a reason must be refused")
+	}
+	if _, err := conn.Exec(ctx, row, planID, 1, "RESCHEDULE", "", "PENDING"); err == nil {
+		t.Fatal("a RESCHEDULE row without a target must be refused")
+	}
+	if _, err := conn.Exec(ctx, row, planID, 1, "UNPLACED", "NO_SLOT_IN_HORIZON", "NOT_PLANNED"); err != nil {
+		t.Fatalf("an unplaced row: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `DELETE FROM reschedule_plans WHERE plan_id = $1`, planID); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM reschedule_plan_rows`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("the rows must follow their plan: %d %v", rows, err)
+	}
+	m, err := postgres.Migrator(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(4); err != nil {
+		t.Fatalf("down to 0004: %v", err)
+	}
+	_, _ = m.Close()
+	if tableExists(t, conn, ctx, "reschedule_plans") || tableExists(t, conn, ctx, "reschedule_plan_rows") || !tableExists(t, conn, ctx, "carriers") {
+		t.Fatal("the down step must remove exactly the two plan tables")
+	}
+	if err := postgres.RunMigrations(url); err != nil {
+		t.Fatalf("up again after the down step: %v", err)
+	}
+	if !tableExists(t, conn, ctx, "reschedule_plans") {
+		t.Fatal("reschedule_plans missing after the second up")
 	}
 }
