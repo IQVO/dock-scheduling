@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"time"
 
@@ -59,6 +60,23 @@ func (d doors) Door(ctx context.Context, code shared.DoorCode) (out *dockappoint
 			return
 		}
 		out = &dockappointment.Door{Code: code, Site: shared.SiteID(site), Flow: row.flow, GLN: shared.GLN(row.gln)}
+	})
+	return out, nil
+}
+
+func (d doors) SiteDoors(ctx context.Context, site shared.SiteID) (out []*dockappointment.Door, err error) {
+	d.s.locked(ctx, func() {
+		codes := make([]string, 0, len(d.s.st.doors))
+		for code, row := range d.s.st.doors {
+			if z, ok := d.s.st.zones[row.zoneID]; ok && z == string(site) {
+				codes = append(codes, code)
+			}
+		}
+		sort.Strings(codes)
+		for _, code := range codes {
+			row := d.s.st.doors[code]
+			out = append(out, &dockappointment.Door{Code: shared.DoorCode(code), Site: site, Flow: row.flow, GLN: shared.GLN(row.gln)})
+		}
 	})
 	return out, nil
 }

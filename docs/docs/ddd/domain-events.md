@@ -72,6 +72,8 @@ one table in `internal/domain/standards`, and an event with no honest mapping ca
 | `CarrierSuspended` | `com.warehouse.wms.dock-scheduling.carrier.CarrierSuspended` | integration + analytics twin | `scac`, `reason`, `suspended_at`, `version` | `SuspendCarrier` | `yard-management` |
 | `CarrierReinstated` | `com.warehouse.wms.dock-scheduling.carrier.CarrierReinstated` | integration + analytics twin | `scac`, `reinstated_at`, `version` | `ReinstateCarrier` | `yard-management` |
 
+Since ADR 0016 the facts an agent write can raise on an appointment (Booked, Rescheduled, Cancelled, NoShow, AtRisk) carry the same optional `initiated_by` object (`via` `mcp` or `a2a`); REST writes, yard policies and the sweep carry none.
+
 A carrier fact raised by an MCP write also carries an optional `initiated_by` object in `data` (`via` `mcp`; `proposal_id`,
 `approved_by` and `agent_id` when supplied); a REST write carries none. `yard-management` folds the three into its `CarrierView` copy
 (its `internal/adapters/inbound/kafka/dock_scheduling_consumer.go` on `origin/develop`); no other context consumes them.

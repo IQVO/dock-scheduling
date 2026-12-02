@@ -61,4 +61,4 @@ There is no route to record an arrival, a check-in or a door release: those are 
 - **Windows** are half-open `[windowStart, windowEnd)`: `[10:00, 12:00)` and `[12:00, 14:00)` are compatible. They start and end on the site's slot granularity and last at most the site's maximum (default 4 h).
 - **Appointment state** runs `BOOKED`, `CHECKED_IN`, `COMPLETED`; or `BOOKED` or `CHECKED_IN` to `CANCELLED`; or `BOOKED` to `NO_SHOW`. The last three are terminal.
 - **Probes.** `/readyz` is 503 while Postgres or Kafka is unreachable (reports: the analytical database only), and while draining.
-- **Defaults** of a site's settings: maximum window 240 minutes, slot granularity 15, arrival tolerance 15, no-show grace 60. A door with no declared hours is open 24x7.
+- **Defaults** of a site's settings: maximum window 240 minutes, slot granularity 15, arrival tolerance 15, no-show grace 60; the late-arrival policy (`lateArrivalGraceMinutes`, `noShowAfterMinutes`, [ADR 0016](/docs/adr/0016-agent-planning-and-attribution)) is OFF (0), a `PUT` of the settings without the two fields turns it OFF. A door with no declared hours is open 24x7.

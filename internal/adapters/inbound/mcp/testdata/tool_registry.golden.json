@@ -4,6 +4,304 @@
       "com.warehouse/authority": "L3"
     },
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "readOnlyHint": false
+    },
+    "description": "Apply a stored plan (propose_reschedule_plan or propose_late_arrival_actions returned it), once, after a person approved it. Runs the reschedule use case for every RESCHEDULE row in plan order, and the no-show use case for every MARK_NO_SHOW row (only while the site's late-arrival policy still says no-show for it), inside the idempotency guard, with the appointment version the proposal saw: a row whose appointment changed since (another version, or no longer BOOKED) is SKIPPED with the reason, a row the calendar now refuses (slot taken, door closed, carrier suspended) is FAILED with the reason, the other rows still move. The plan is then APPLIED and can never be applied again (plan-already-applied); a plan past its expiry is refused (plan-expired) and a new one must be proposed. Every DockAppointmentRescheduled and DockAppointmentNoShow it raises carries initiated_by with your proposalId (default: the plan id), approvedBy and agentId. Needs an idempotencyKey.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "description": "optional id of the calling agent, recorded for attribution (max 128 characters)",
+          "type": "string"
+        },
+        "approvedBy": {
+          "description": "optional id of the human who approved the proposal, recorded for attribution (max 128 characters)",
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "description": "a unique value per logical request, 1..128 printable ASCII characters; retry with the SAME key and arguments to get the stored answer instead of a second change (a retryable refusal is not stored: the same key may run the work again once the state changed), the same key with other arguments is refused (idempotency-key-reused)",
+          "type": "string"
+        },
+        "planId": {
+          "description": "the plan id (plan-\u003cuuid\u003e) a person approved",
+          "type": "string"
+        },
+        "proposalId": {
+          "description": "optional id of the proposal this change executes, recorded for attribution (max 128 characters)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "planId",
+        "idempotencyKey"
+      ],
+      "type": "object"
+    },
+    "name": "apply_reschedule_plan",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "initiatedBy": {
+          "additionalProperties": false,
+          "properties": {
+            "agentId": {
+              "type": "string"
+            },
+            "approvedBy": {
+              "type": "string"
+            },
+            "proposalId": {
+              "type": "string"
+            },
+            "via": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "via"
+          ],
+          "type": "object"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "appliedAt": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "createdAt": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "kind": {
+              "type": "string"
+            },
+            "note": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "planId": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "rows": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string"
+                  },
+                  "appointmentId": {
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "type": "integer"
+                  },
+                  "from": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "doorCode": {
+                        "type": "string"
+                      },
+                      "windowEnd": {
+                        "type": "string"
+                      },
+                      "windowStart": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "doorCode",
+                      "windowStart",
+                      "windowEnd"
+                    ],
+                    "type": "object"
+                  },
+                  "outcome": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "position": {
+                    "type": "integer"
+                  },
+                  "reason": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "doorCode": {
+                        "type": "string"
+                      },
+                      "windowEnd": {
+                        "type": "string"
+                      },
+                      "windowStart": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "doorCode",
+                      "windowStart",
+                      "windowEnd"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  }
+                },
+                "required": [
+                  "position",
+                  "appointmentId",
+                  "expectedVersion",
+                  "action",
+                  "status",
+                  "from",
+                  "to",
+                  "reason",
+                  "outcome"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "siteId": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string"
+            },
+            "summary": {
+              "additionalProperties": false,
+              "properties": {
+                "applied": {
+                  "type": "integer"
+                },
+                "failed": {
+                  "type": "integer"
+                },
+                "noShow": {
+                  "type": "integer"
+                },
+                "reschedule": {
+                  "type": "integer"
+                },
+                "rows": {
+                  "type": "integer"
+                },
+                "skipped": {
+                  "type": "integer"
+                },
+                "unplaced": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rows",
+                "reschedule",
+                "unplaced",
+                "noShow",
+                "applied",
+                "failed",
+                "skipped"
+              ],
+              "type": "object"
+            },
+            "trigger": {
+              "additionalProperties": false,
+              "properties": {
+                "closureId": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "doorCode": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "doorCode",
+                "from",
+                "to",
+                "closureId"
+              ],
+              "type": [
+                "null",
+                "object"
+              ]
+            },
+            "version": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "planId",
+            "siteId",
+            "kind",
+            "status",
+            "trigger",
+            "createdAt",
+            "expiresAt",
+            "appliedAt",
+            "version",
+            "summary",
+            "rows",
+            "note"
+          ],
+          "type": "object"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plan",
+        "initiatedBy",
+        "replayed"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L3"
+    },
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "readOnlyHint": false
@@ -878,6 +1176,332 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "The pre-shift briefing of a site for one day, in one read. Give siteId and date (YYYY-MM-DD); timezone (an IANA name such as America/Chicago, default UTC) says whose day it is. Returns: overbookedHours (hours with more active appointments than doors that can take a truck: a door closed or outside its operating hours for any part of an hour counts as closed for it); missingReferences (BOOKED appointments whose ASNs are unknown or cancelled, or an outbound visit with neither a shipment reference nor a known cpt id, checked with the booking rule against the local copies as they are now, with the reason); atRisk (BOOKED appointments flagged at risk, the same listing as list_at_risk_appointments, with the cause and the ETA); suspendedCarriers (suspended carriers that still hold BOOKED appointments that day, with those appointments). counts are exact; each list is cut at 50 rows (truncated=true says so: page list_appointments for the rest). It changes nothing.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "description": "the day, YYYY-MM-DD, in the given time zone",
+          "type": "string"
+        },
+        "siteId": {
+          "description": "the site to brief",
+          "type": "string"
+        },
+        "timezone": {
+          "description": "optional IANA time zone name whose day it is, default UTC",
+          "type": "string"
+        }
+      },
+      "required": [
+        "siteId",
+        "date"
+      ],
+      "type": "object"
+    },
+    "name": "get_dock_briefing",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "atRisk": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "appointmentId": {
+                "type": "string"
+              },
+              "atRiskCause": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "carrierScac": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "direction": {
+                "type": "string"
+              },
+              "doorCode": {
+                "type": "string"
+              },
+              "etaAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "windowEnd": {
+                "type": "string"
+              },
+              "windowStart": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "appointmentId",
+              "doorCode",
+              "direction",
+              "carrierScac",
+              "windowStart",
+              "windowEnd",
+              "atRiskCause",
+              "etaAt"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "counts": {
+          "additionalProperties": false,
+          "properties": {
+            "appointments": {
+              "type": "integer"
+            },
+            "atRisk": {
+              "type": "integer"
+            },
+            "missingReferences": {
+              "type": "integer"
+            },
+            "overbookedHours": {
+              "type": "integer"
+            },
+            "suspendedCarriers": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "appointments",
+            "overbookedHours",
+            "missingReferences",
+            "atRisk",
+            "suspendedCarriers"
+          ],
+          "type": "object"
+        },
+        "from": {
+          "type": "string"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "missingReferences": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "appointmentId": {
+                "type": "string"
+              },
+              "carrierScac": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "detail": {
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "direction": {
+                "type": "string"
+              },
+              "doorCode": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "windowEnd": {
+                "type": "string"
+              },
+              "windowStart": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "appointmentId",
+              "doorCode",
+              "direction",
+              "carrierScac",
+              "windowStart",
+              "windowEnd",
+              "reason",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "overbookedHours": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "appointments": {
+                "type": "integer"
+              },
+              "from": {
+                "type": "string"
+              },
+              "openDoors": {
+                "type": "integer"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "appointments",
+              "openDoors"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "suspendedCarriers": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "appointments": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "appointmentId": {
+                      "type": "string"
+                    },
+                    "atRiskCause": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "carrierScac": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "direction": {
+                      "type": "string"
+                    },
+                    "doorCode": {
+                      "type": "string"
+                    },
+                    "etaAt": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "windowEnd": {
+                      "type": "string"
+                    },
+                    "windowStart": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "appointmentId",
+                    "doorCode",
+                    "direction",
+                    "carrierScac",
+                    "windowStart",
+                    "windowEnd",
+                    "atRiskCause",
+                    "etaAt"
+                  ],
+                  "type": "object"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "scac": {
+                "type": "string"
+              },
+              "suspendedAt": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "suspensionReason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "scac",
+              "name",
+              "suspensionReason",
+              "suspendedAt",
+              "appointments"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "to": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "siteId",
+        "from",
+        "to",
+        "generatedAt",
+        "counts",
+        "truncated",
+        "overbookedHours",
+        "missingReferences",
+        "atRisk",
+        "suspendedCarriers"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L1"
+    },
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "A site's door calendar with defaults applied: booking settings (max window, slot granularity, arrival tolerance, no-show grace), door operating hours (none declared = open 24x7) and the active closures.",
     "inputSchema": {
       "additionalProperties": false,
@@ -981,7 +1605,13 @@
             "arrivalToleranceMinutes": {
               "type": "integer"
             },
+            "lateArrivalGraceMinutes": {
+              "type": "integer"
+            },
             "maxWindowMinutes": {
+              "type": "integer"
+            },
+            "noShowAfterMinutes": {
               "type": "integer"
             },
             "noShowGraceMinutes": {
@@ -995,7 +1625,9 @@
             "maxWindowMinutes",
             "slotGranularityMinutes",
             "arrivalToleranceMinutes",
-            "noShowGraceMinutes"
+            "noShowGraceMinutes",
+            "lateArrivalGraceMinutes",
+            "noShowAfterMinutes"
           ],
           "type": "object"
         },
@@ -1753,6 +2385,520 @@
       "required": [
         "items",
         "nextCursor"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "The late-arrival policy of a site (opt-in: the site sets lateArrivalGraceMinutes above 0 in its calendar settings; with 0, the default, the answer is status NO_ACTION and nothing is proposed). Give siteId. For the BOOKED appointments of the site that have not arrived and whose window started it returns ONE stored plan (id, one hour expiry, status PROPOSED): inside the grace (lateArrivalGraceMinutes after the window start) the next valid slot, like propose_reschedule_plan (RESCHEDULE rows, or UNPLACED rows with the reason); from the no-show instant (noShowAfterMinutes after the window start, default right after the grace) a MARK_NO_SHOW row, which frees the capacity of the door. Between the two nothing is proposed yet. horizonHours (default 72, at most 336) bounds the slot search. It changes NO appointment: nothing is moved and nothing is marked no-show unless a person approves the plan and apply_reschedule_plan runs it. Nothing late: status NO_ACTION, nothing stored.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "horizonHours": {
+          "description": "optional: a slot may start up to this many hours after now, 1..336 (default 72)",
+          "type": "integer"
+        },
+        "siteId": {
+          "description": "the site whose late appointments to look at",
+          "type": "string"
+        }
+      },
+      "required": [
+        "siteId"
+      ],
+      "type": "object"
+    },
+    "name": "propose_late_arrival_actions",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "appliedAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "expiresAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "planId": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "appointmentId": {
+                "type": "string"
+              },
+              "expectedVersion": {
+                "type": "integer"
+              },
+              "from": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": "object"
+              },
+              "outcome": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "position": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "to": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              }
+            },
+            "required": [
+              "position",
+              "appointmentId",
+              "expectedVersion",
+              "action",
+              "status",
+              "from",
+              "to",
+              "reason",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "noShow": {
+              "type": "integer"
+            },
+            "reschedule": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "integer"
+            },
+            "skipped": {
+              "type": "integer"
+            },
+            "unplaced": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rows",
+            "reschedule",
+            "unplaced",
+            "noShow",
+            "applied",
+            "failed",
+            "skipped"
+          ],
+          "type": "object"
+        },
+        "trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "closureId": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "doorCode": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "doorCode",
+            "from",
+            "to",
+            "closureId"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "planId",
+        "siteId",
+        "kind",
+        "status",
+        "trigger",
+        "createdAt",
+        "expiresAt",
+        "appliedAt",
+        "version",
+        "summary",
+        "rows",
+        "note"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "_meta": {
+      "com.warehouse/authority": "L2"
+    },
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "A door loses its capacity (closed for maintenance, an interlock tripped): propose how to move the BOOKED appointments on it. Give siteId and either doorCode with from and to (RFC 3339, at most 14 days) — call this BEFORE scheduling the closure, which is refused while appointments cover it — or the closureId of a scheduled closure. Returns ONE stored plan with an id, an expiry (one hour) and status PROPOSED: per affected appointment the earliest valid slot of the same length on any door of the site that takes its direction, never before its own window start or now, found with the calendar's availability and the same booking rules (a door listed free here can still be refused at apply time if the slot was taken meanwhile); and, as UNPLACED rows, the appointments that cannot be placed with the reason (NO_SLOT_IN_HORIZON, NO_DOOR_FOR_DIRECTION, CARRIER_SUSPENDED, NOT_RESCHEDULABLE). horizonHours (default 72, at most 336) bounds the search: a slot may start up to that many hours after the appointment's own earliest start. It changes NO appointment, door or calendar: show the plan to a person, and only a person's approval may lead to apply_reschedule_plan. When nothing is affected the answer is status NO_ACTION with no planId and nothing is stored.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "closureId": {
+          "description": "optional: the id (clo-\u003cuuid\u003e) of a scheduled closure of the site, instead of doorCode, from and to",
+          "type": "string"
+        },
+        "doorCode": {
+          "description": "optional (with from and to): the door that is closed, a door of the site",
+          "type": "string"
+        },
+        "from": {
+          "description": "optional (with doorCode and to): RFC 3339 start of the closed window",
+          "type": "string"
+        },
+        "horizonHours": {
+          "description": "optional: a slot may start up to this many hours after the appointment's own earliest start, 1..336 (default 72)",
+          "type": "integer"
+        },
+        "siteId": {
+          "description": "the site whose door loses capacity",
+          "type": "string"
+        },
+        "to": {
+          "description": "optional (with doorCode and from): RFC 3339 end of the closed window, at most 14 days after from",
+          "type": "string"
+        }
+      },
+      "required": [
+        "siteId"
+      ],
+      "type": "object"
+    },
+    "name": "propose_reschedule_plan",
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "appliedAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "expiresAt": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "note": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "planId": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "rows": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "appointmentId": {
+                "type": "string"
+              },
+              "expectedVersion": {
+                "type": "integer"
+              },
+              "from": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": "object"
+              },
+              "outcome": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "position": {
+                "type": "integer"
+              },
+              "reason": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": "string"
+              },
+              "to": {
+                "additionalProperties": false,
+                "properties": {
+                  "doorCode": {
+                    "type": "string"
+                  },
+                  "windowEnd": {
+                    "type": "string"
+                  },
+                  "windowStart": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "doorCode",
+                  "windowStart",
+                  "windowEnd"
+                ],
+                "type": [
+                  "null",
+                  "object"
+                ]
+              }
+            },
+            "required": [
+              "position",
+              "appointmentId",
+              "expectedVersion",
+              "action",
+              "status",
+              "from",
+              "to",
+              "reason",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "siteId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "additionalProperties": false,
+          "properties": {
+            "applied": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "noShow": {
+              "type": "integer"
+            },
+            "reschedule": {
+              "type": "integer"
+            },
+            "rows": {
+              "type": "integer"
+            },
+            "skipped": {
+              "type": "integer"
+            },
+            "unplaced": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rows",
+            "reschedule",
+            "unplaced",
+            "noShow",
+            "applied",
+            "failed",
+            "skipped"
+          ],
+          "type": "object"
+        },
+        "trigger": {
+          "additionalProperties": false,
+          "properties": {
+            "closureId": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "doorCode": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "doorCode",
+            "from",
+            "to",
+            "closureId"
+          ],
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "planId",
+        "siteId",
+        "kind",
+        "status",
+        "trigger",
+        "createdAt",
+        "expiresAt",
+        "appliedAt",
+        "version",
+        "summary",
+        "rows",
+        "note"
       ],
       "type": "object"
     }

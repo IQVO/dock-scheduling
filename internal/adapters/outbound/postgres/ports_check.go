@@ -10,6 +10,7 @@ var (
 	_ ports.CalendarRepo     = (*CalendarRepo)(nil)
 	_ ports.CarrierRepo      = (*CarrierRepo)(nil)
 	_ ports.DoorView         = (*DoorStore)(nil)
+	_ ports.PlanRepo         = (*PlanRepo)(nil)
 	_ ports.AsnView          = (*AsnStore)(nil)
 	_ ports.CutoffView       = (*CutoffStore)(nil)
 	_ ports.ProcessedEvents  = (*ProcessedEventRepo)(nil)

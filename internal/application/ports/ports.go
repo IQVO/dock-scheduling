@@ -15,6 +15,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockplan"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -84,11 +85,30 @@ type CarrierRepo interface {
 	ListPage(ctx context.Context, f repository.CarrierFilter, after string, limit int) ([]*carrier.Carrier, error)
 }
 
+// PlanRepo persists reschedule Plan aggregates by plan id (ADR 0016). Inside a
+// UnitOfWork it joins the transaction carried in ctx.
+type PlanRepo interface {
+	// Insert stores a newly proposed plan with its rows.
+	Insert(ctx context.Context, p *dockplan.Plan) error
+	// Get returns the plan, or dockplan.ErrPlanNotFound.
+	Get(ctx context.Context, id string) (*dockplan.Plan, error)
+	// GetForUpdate is Get with the plan row locked until the unit of work
+	// ends, so two applies of one plan are serialised.
+	GetForUpdate(ctx context.Context, id string) (*dockplan.Plan, error)
+	// Update stores the status and the row outcomes of an applied plan,
+	// guarded by the version the caller loaded; a stale version is
+	// dockappointment.ErrConcurrentUpdate.
+	Update(ctx context.Context, p *dockplan.Plan, expectedVersion int64) error
+}
+
 // DoorView is the local copy of facility-layout's dock doors and zones.
 type DoorView interface {
 	// Door returns the bookable door, or nil when the door is unknown, not a
 	// Dock slot, decommissioned, or its zone (hence site) has not arrived yet.
 	Door(ctx context.Context, code shared.DoorCode) (*dockappointment.Door, error)
+	// SiteDoors returns every bookable door of the site (a Dock slot whose zone
+	// resolved to it), ordered by door code; none is an empty list, not an error.
+	SiteDoors(ctx context.Context, site shared.SiteID) ([]*dockappointment.Door, error)
 	// UpsertZone records zoneId -> siteCode.
 	UpsertZone(ctx context.Context, zoneID, siteCode string) error
 	// UpsertDoor records a Dock slot with its optional GS1 GLN ("" = none);
@@ -153,6 +173,12 @@ type Metrics interface {
 	IgnoredFact(reason string)
 	// ImplicitArrival counts a door release applied to a BOOKED appointment.
 	ImplicitArrival()
+}
+
+// PlanIDGen mints reschedule plan ids (`plan-<uuid>`). It is its own port so
+// the other id-minting doubles of the service stay as they are.
+type PlanIDGen interface {
+	NewPlanID() string
 }
 
 // IDGen mints aggregate ids.

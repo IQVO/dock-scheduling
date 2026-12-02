@@ -351,6 +351,10 @@ func (j *journey) assertBookedRows(t *testing.T) {
 	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentBooked'`, j.apptID); n != 1 {
 		t.Errorf("DockAppointmentBooked outbox rows (still queued: the relay is not in this binary) = %d, want 1", n)
 	}
+	// ADR 0016: the fact carries the attribution the answer echoes (via a2a).
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentBooked' AND payload->'data'->'initiated_by'->>'via' = 'a2a' AND payload->'data'->'initiated_by'->>'agent_id' = 'carrier-agent'`, j.apptID); n != 1 {
+		t.Errorf("DockAppointmentBooked outbox rows stamped initiated_by via a2a = %d, want 1", n)
+	}
 	if n := count(t, j.databaseURL, `SELECT count(*) FROM idempotency_keys WHERE key = 'mcp:it-book-1' AND status = 200`); n != 1 {
 		t.Errorf("idempotency_keys rows for mcp:it-book-1 = %d, want 1 (the shared agent namespace)", n)
 	}
@@ -407,8 +411,8 @@ func (j *journey) reschedule(t *testing.T) {
 	if moved.Problem != nil || c == nil || c.Appointment.Version != 2 || !c.Appointment.WindowStart.Equal(later) || c.InitiatedBy.Via != "a2a" {
 		t.Fatalf("reschedule = %+v / %+v", moved.Problem, c)
 	}
-	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentRescheduled'`, j.apptID); n != 1 {
-		t.Errorf("DockAppointmentRescheduled outbox rows = %d, want 1", n)
+	if n := count(t, j.databaseURL, `SELECT count(*) FROM outbox WHERE aggreg_id = $1 AND payload->>'event' = 'DockAppointmentRescheduled' AND payload->'data'->'initiated_by'->>'via' = 'a2a'`, j.apptID); n != 1 {
+		t.Errorf("DockAppointmentRescheduled outbox rows stamped initiated_by via a2a = %d, want 1", n)
 	}
 }
 
