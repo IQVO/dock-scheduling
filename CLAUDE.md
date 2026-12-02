@@ -59,8 +59,10 @@ Design source: warehouse-docs `yard/model/model.yaml`.
    binary imports (`TestRuntimeBinaryHasNoInMemoryAdapters`).
 10. **No auth layer on REST, MCP or A2A** (fleet rule): never add bearer/JWT/API-key
     middleware (`TestNoAuthMiddlewareReintroduced`).
-11. **MCP authority** (ADR 0007): read tools L1, writes (book, reschedule,
-    cancel, report ETA) L3 with a mandatory `initiated_by`; calendar changes
+11. **MCP authority** (ADR 0007): read tools L1, plan proposals L2
+    (`propose_reschedule_plan`, `propose_late_arrival_actions`, ADR 0016: they store a plan row and move nothing),
+    writes (book, reschedule, cancel, report ETA, `apply_reschedule_plan`) L3 with a mandatory `initiated_by`
+    that every MCP and A2A appointment event carries; calendar changes
     and the sweep are not exposed over MCP
     (`TestEveryMCPToolDeclaresAuthority`, `TestMCPWriteToolsAreAtLeastL3`). The A2A agent (ADR 0015) has two
     skills: `appointment_options` (L1) and `book_or_reschedule_appointment` (L3, the same book and reschedule
