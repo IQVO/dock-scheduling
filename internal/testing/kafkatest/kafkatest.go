@@ -164,6 +164,8 @@ func Produce(t *testing.T, topic string, msgs ...Message) {
 // partition 0 of topic (-1 when it committed nothing yet): the next offset
 // the group will read, so after N messages were handled and committed it is
 // N.
+// A missing partition, or an error on it, is a transient answer right after a topic
+// appears: both read as -1 so the caller polls through `eventually`.
 func CommittedOffset(t *testing.T, group, topic string) int64 {
 	t.Helper()
 	client := &kafkago.Client{Addr: kafkago.TCP(Brokers(t)...), Timeout: 10 * time.Second}
@@ -176,12 +178,16 @@ func CommittedOffset(t *testing.T, group, topic string) int64 {
 	for _, p := range resp.Topics[topic] {
 		if p.Partition == 0 {
 			if p.Error != nil {
-				t.Fatalf("committed offset of %s on %s: %v", group, topic, p.Error)
+				// a transient answer (the group or the partition is not known to the broker yet): read as
+				// "committed nothing yet" so the caller's `eventually` keeps polling until its deadline
+				t.Logf("committed offset of %s on %s not available yet: %v", group, topic, p.Error)
+				return -1
 			}
 			return p.CommittedOffset
 		}
 	}
-	t.Fatalf("no partition 0 in the offset response for %s on %s", group, topic)
+	// right after a topic appears the broker may answer without the partition: same transient shape
+	t.Logf("no partition 0 in the offset response for %s on %s yet", group, topic)
 	return -1
 }
 
