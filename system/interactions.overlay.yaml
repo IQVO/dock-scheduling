@@ -15,9 +15,10 @@
 # `Service`; each use case is a method of it, named in the entry id, the
 # comment and the purpose. useCase therefore reads `Service` everywhere.
 #
-# There is no A2A service in this context. cmd/mcp exists in the release (ADR 0007, 0012: 14 tools, writes
-# L3) but is NOT deployed in the cluster the builder reads (MCP 0 tools), so mcp triggers cannot resolve
-# and are omitted; only the REST triggers are declared.
+# cmd/mcp exists in the release (ADR 0007, 0012: 14 tools, writes L3) and cmd/a2a exists from the release that
+# carries ADR 0015 (skills appointment_options L1 and book_or_reschedule_appointment L3, the MCP book and
+# reschedule use cases); neither is deployed in the cluster the builder reads (MCP 0 tools, no A2A agent), so
+# mcp and a2a triggers cannot resolve and are omitted; only the REST triggers are declared.
 apiVersion: warehouse/interactions/v1
 application: ../application.yaml
 

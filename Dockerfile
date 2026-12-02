@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 COPY . .
 
-# Build EVERY cmd/* binary (today api, mcp, projector, relay, reports and
+# Build EVERY cmd/* binary (today api, mcp, a2a, projector, relay, reports and
 # sweep) by
 # looping over the cmd/ directories, so a new composition root can never be
 # merged with a Dockerfile that silently forgets to build it (CI skips the
@@ -38,15 +38,16 @@ RUN apk upgrade --no-cache && \
     apk add --no-cache ca-certificates tzdata && \
     addgroup -g 1000 -S app && adduser -u 1000 -S app -G app
 WORKDIR /app
-# Every binary built above (api, mcp, projector, relay, reports) -> /app/<name>.
+# Every binary built above (api, mcp, a2a, projector, relay, reports, sweep) -> /app/<name>
+# (so /app/a2a is the A2A agent the chart's a2a Deployment runs).
 # The OLTP migrations (migrations/) and the ANALYTICAL migrations
 # (analytics/migrations) are embedded in the binaries (go:embed), so no
 # migrations directory is copied. The service writes nothing to disk, so the
 # chart mounts the root filesystem read-only. Logs go to stdout.
 COPY --from=build --chown=app:app /out/ ./
 USER 1000
-# 8080 api, 8090 mcp, 8091 projector admin, 8092 reports, 8094 relay admin.
-EXPOSE 8080 8090 8091 8092 8094
+# 8080 api, 8090 mcp, 8091 projector admin, 8092 reports, 8093 a2a, 8094 relay admin.
+EXPOSE 8080 8090 8091 8092 8093 8094
 # cmd/api is the service's main binary (HTTP on :8080). The other cmd/*
 # binaries are run by the chart with `command: ["/app/<dirname>"]`.
 ENTRYPOINT ["./api"]

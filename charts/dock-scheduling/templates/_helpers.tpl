@@ -82,6 +82,13 @@ Fully qualified name of the MCP server deployment/service (docs/adr/0007).
 {{- end }}
 
 {{/*
+Fully qualified name of the A2A agent deployment/service (docs/adr/0015).
+*/}}
+{{- define "dock-scheduling.a2aFullname" -}}
+{{- include "dock-scheduling.fullname" . }}-a2a
+{{- end }}
+
+{{/*
 Fully qualified name of the dedicated outbox relay deployment (cmd/relay).
 No Service: it serves only the kubelet's /healthz probe on ADMIN_ADDR.
 */}}
@@ -104,7 +111,7 @@ Fully qualified name of the analytics reports deployment/service (ADR 0006).
 {{- end }}
 
 {{/*
-Image reference shared by every workload (api, mcp, relay,
+Image reference shared by every workload (api, mcp, a2a, relay,
 analytics-projector, analytics-reports and the sweep CronJob).
 */}}
 {{- define "dock-scheduling.image" -}}

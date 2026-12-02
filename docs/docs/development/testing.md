@@ -42,6 +42,7 @@ There is no end-to-end suite across services and no load test; the autoscaling n
 | `TestOutboxRelaysPassAttemptCap` | Every relay a `cmd/` builds passes `WithMaxAttempts`. |
 | `TestNoAuthMiddlewareReintroduced` | No auth middleware on REST or MCP. |
 | `TestMCPAdapterDependencyRule`, `TestEveryMCPToolDeclaresAuthority`, `TestMCPWriteToolsAreAtLeastL3`, `TestMCPServerOffersResourceAndPrompt`, `TestMCPOptionalToolInputsCarryOmitempty` | MCP structure, authority levels, resource and prompt present, optional inputs optional. |
+| `TestA2AAdapterDependencyRule`, `TestNoOutboundA2AClient` (+ `TestNoOutboundA2AClientSensorBites`), `TestA2ASkillsDeclareAuthority` | A2A adapter (ADR 0015): depends on the application and domain only and nothing depends on it, no outbound A2A client, every skill declares its authority level. The adapter's own tests pin the two-skill card, the strict arguments, the six-method `Service` seam and the parity of its problem catalogue with the REST one (`internal/adapters/inbound/a2a`). |
 | `TestPostgresIntegrationTestsUseTestcontainers`, `TestKafkaIntegrationTestsUseTestcontainers` | Integration tests are self-contained. |
 | `TestA2ASkillsDeclareAuthority`, `TestAgentAdapterSkipRules` | A2A skill rules; this repo has no A2A server, so they skip. |
 | `*SensorBites` / `*SensorFailsOnBadFixtures` tests | Each scanning sensor is proven to fail on a bad fixture. |
