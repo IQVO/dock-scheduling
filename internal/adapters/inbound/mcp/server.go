@@ -45,8 +45,8 @@ const instructions = "Door calendar of the warehouse: every booked time window o
 	"(retry with the SAME key and arguments to get the same answer, never a second booking) and takes optional proposalId, " +
 	"approvedBy and agentId so the change is attributable to the agent that made it. " +
 	"When a door loses its capacity, propose_reschedule_plan (L2: changes nothing, stores ONE plan with the earliest valid slot per affected appointment and the ones it cannot place) " +
-	"and, once a person approved that exact plan, apply_reschedule_plan (L3, once, idempotencyKey). A site that opted into the late-arrival policy (OFF by default) also gets propose_late_arrival_actions (L2, the same kind of plan: the next slot inside the grace, a no-show that frees the door after it). Arrival, check-in and door release are " +
-	"facts of yard-management and are never written here. Start with the plan_dock_booking prompt (reschedule_after_door_closure for a closed door, handle_late_arrivals for late trucks)."
+	"and, once a person approved that exact plan, apply_reschedule_plan (L3, once, idempotencyKey). A site that opted into the late-arrival policy (OFF by default) also gets propose_late_arrival_actions (L2, the same kind of plan: the next slot inside the grace, a no-show that frees the door after it). For the start of a shift get_dock_briefing (L1) answers one site and day in one read: overbooked hours, appointments with missing references, at-risk arrivals and suspended carriers that still hold bookings. Arrival, check-in and door release are " +
+	"facts of yard-management and are never written here. Start with the plan_dock_booking prompt (reschedule_after_door_closure for a closed door, handle_late_arrivals for late trucks, pre_shift_dock_briefing for the start of a shift)."
 
 // NewServer builds the MCP server for this bounded context with every tool,
 // resource and workflow prompt registered.

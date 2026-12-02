@@ -222,7 +222,7 @@ func TestMCP_RealPostgres(t *testing.T) {
 
 	t.Run("probes answer and the MCP endpoint is on both paths", j.probes)
 	t.Run("the stateless 2026-07-28 handshake is served and no session is issued", j.stateless)
-	t.Run("tools/list carries seventeen tools, each with an authority level", j.tools)
+	t.Run("tools/list carries eighteen tools, each with an authority level", j.tools)
 	t.Run("a booking writes the aggregate, the outbox rows and the idempotency key", j.book)
 	t.Run("the same key replays the stored answer and writes nothing", j.replay)
 	t.Run("the same key with other arguments is refused", j.keyReused)
@@ -231,6 +231,7 @@ func TestMCP_RealPostgres(t *testing.T) {
 	t.Run("report_eta, a stale expectedVersion and reschedule", j.etaAndReschedule)
 	t.Run("the carrier registry over Postgres: register, suspend refuses a booking, reinstate", j.carriers)
 	t.Run("a door closes: one stored plan, applied once, the appointment moves and its fact carries initiated_by", j.reschedulePlan)
+	t.Run("the dock briefing reads the day from real Postgres", j.briefing)
 	t.Run("cancel closes the appointment and enqueues the fact", j.cancel)
 	t.Run("run returns nil within a bound once the context is cancelled", j.shutdown)
 }
@@ -303,7 +304,7 @@ func (j *journey) tools(t *testing.T) {
 		"list_at_risk_appointments": "L1",
 		"book_appointment":          "L3", "reschedule_appointment": "L3", "cancel_appointment": "L3", "report_eta": "L3",
 		"list_carriers": "L1", "get_carrier": "L1", "register_carrier": "L3", "suspend_carrier": "L3", "reinstate_carrier": "L3", // ADR 0012
-		"propose_reschedule_plan": "L2", "propose_late_arrival_actions": "L2", "apply_reschedule_plan": "L3", // ADR 0016
+		"propose_reschedule_plan": "L2", "propose_late_arrival_actions": "L2", "apply_reschedule_plan": "L3", "get_dock_briefing": "L1", // ADR 0016
 	}
 	got := map[string]string{}
 	for tool, err := range j.session.Tools(context.Background(), nil) {
@@ -535,4 +536,19 @@ func (j *journey) reschedulePlan(t *testing.T) {
 	}
 	// Leave the journey as it found it: the visit goes away so the later steps see one appointment.
 	j.ok(t, "cancel_appointment", map[string]any{"appointmentId": id, "reason": "SITE_REQUEST", "idempotencyKey": "it-plan-cancel"})
+}
+
+// briefing reads the day of the first booking of the journey over real
+// Postgres (ADR 0016): the appointment is counted and nothing else is listed.
+func (j *journey) briefing(t *testing.T) {
+	b := j.ok(t, "get_dock_briefing", map[string]any{"siteId": "WH1", "date": j.start.UTC().Format(time.DateOnly)})
+	counts, _ := b["counts"].(map[string]any)
+	if n, _ := counts["appointments"].(float64); n < 1 {
+		t.Fatalf("the booked appointment must be counted: %v", b)
+	}
+	for _, list := range []string{"overbookedHours", "missingReferences", "suspendedCarriers"} {
+		if rows, ok := b[list].([]any); !ok || len(rows) != 0 {
+			t.Errorf("%s = %v, want an empty list", list, b[list])
+		}
+	}
 }

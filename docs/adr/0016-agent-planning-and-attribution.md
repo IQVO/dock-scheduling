@@ -40,3 +40,18 @@ The three planning features the plan names all need a proposal that a person app
 - **Migration 0005 amended in this PR** (not yet released) to accept the `MARK_NO_SHOW` action instead of adding a migration that rewrites a constraint of a table created in the same change.
 - **Replay classes (ADR 0014).** No new problem type: `invalid-plan-request` (horizon) and `invalid-settings` (the new settings rule) exist, FINAL.
 - **Plan summary** gains `noShow` (rows proposing a no-show); BDD scenarios in `features/late_arrival_policy.feature`.
+
+### 4. The pre-shift dock briefing, YF-34 (commit 4)
+
+- **One L1 read, no write.** `get_dock_briefing(siteId, date, timezone?)` (read-only annotated) answers one site and one local day in one call: `counts` (exact) and four lists, each cut at 50 rows with `truncated` set when any was. The tool budget goes from 17 to 18 (the amendment ADR 0007 asks for); a prompt `pre_shift_dock_briefing` carries the procedure. A2A keeps its two skills.
+- **What each list means, and where it comes from.** (1) `overbookedHours`: `dockbriefing.Overbooked` (pure, mutation-tested, new package in the mutation gate) counts, per hour of the day, the active appointments overlapping it against the doors that can take a truck, a door being closed for the hour when the calendar's own `Availability` reports a closure or out-of-hours span anywhere in it. The booking rules refuse a second appointment on a door, so the list is a safety net: it fills when a closure, the hours or a physical door change (`ActualDoorWins`) moved under existing bookings. (2) `missingReferences`: the existing `References.Check` (the booking rule) run over the BOOKED appointments of the day against the ASN and cpt local copies as they are now, with a reason (`UNKNOWN_OR_CANCELLED_ASN` and the ASNs, `MISSING_OUTBOUND_REFERENCE`); no new rule is invented. (3) `atRisk`: the same listing as `list_at_risk_appointments` (`ListAppointments` with `AtRiskOnly`), BOOKED appointments of the day, with cause and ETA. (4) `suspendedCarriers`: the registry's suspended carriers (ADR 0012) matched with the SCACs of the BOOKED appointments of the day: only the ones that still hold bookings, with those bookings. Suspending a carrier cancels nothing (ADR 0012); this is where a person sees what is left.
+- **The day.** `date` is a local day in `timezone` (IANA, default UTC): the half-open range from local midnight to the next local midnight, so 23 or 25 hours on a clock change; the use case accepts at most 25 hours. The site's own time zone is not stored on the site (operating hours carry a zone per row), so the caller says whose day it is.
+- **Replay class (ADR 0014).** One new problem type, `invalid-briefing-query` (the range), FINAL, MCP only. Bad `date` and `timezone` are `invalid-argument`.
+- **No migration, no event, no REST route.** The briefing reads existing tables and the local copies; the REST API is unchanged.
+
+## Consequences
+
+- The dock agent gets three planning tools and one briefing, all of them proposals or reads; every change still goes through one L3 write with the same use cases, idempotency guard and outbox as REST.
+- Appointment facts carry optional `initiated_by` for agent paths; consumers that ignore unknown fields (all of them, by the CloudEvents contract of ADR 0004) are unaffected. The pinned copy of this AsyncAPI in consuming repos is refreshed after this lands.
+- Plans are never deleted (the table grows by one plan per closure or per late-arrival run); a retention rule is a later change.
+- The overbooked list is a safety net until a capacity model exists that can be exceeded on purpose.

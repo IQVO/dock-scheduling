@@ -78,6 +78,7 @@ func TestSlugsFollowTheRestRule(t *testing.T) {
 		"ErrPlanAlreadyApplied":   dockplan.ErrPlanAlreadyApplied,
 		"ErrPlanExpired":          dockplan.ErrPlanExpired,
 		"ErrInvalidPlanRequest":   usecases.ErrInvalidPlanRequest,
+		"ErrInvalidBriefingQuery": usecases.ErrInvalidBriefingQuery,
 		"ErrUnknownClosure":       dockcalendar.ErrUnknownClosure,
 		"ErrClosureAlreadyLifted": dockcalendar.ErrClosureAlreadyLifted,
 	}

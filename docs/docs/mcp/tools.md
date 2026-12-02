@@ -9,7 +9,7 @@ description: "Every tool, resource and prompt of the dock-scheduling MCP server 
 
 `cmd/mcp` is a Model Context Protocol server over **Streamable HTTP only** (no stdio, no SSE endpoint of its own), served at `/mcp` and `/` on `MCP_ADDR` (default `:8090`). It drives the same use cases as the REST API. It is **unauthenticated** like the rest of the fleet (`TestNoAuthMiddlewareReintroduced` guards it): access control is the in-cluster boundary. The Kong route, when enabled, is `/api/mcp/dock-scheduling` rewritten to `/mcp`. The server is disabled by default in the chart (`mcp.enabled=false`).
 
-Source: `internal/adapters/inbound/mcp/tools.go`, `tools_read.go`, `tools_write.go`, `tools_plans.go`, `resources.go`, `prompts.go`, `authority.go`, [ADR 0007](/docs/adr/0007-mcp-server).
+Source: `internal/adapters/inbound/mcp/tools.go`, `tools_read.go`, `tools_write.go`, `tools_plans.go`, `tools_briefing.go`, `resources.go`, `prompts.go`, `authority.go`, [ADR 0007](/docs/adr/0007-mcp-server).
 
 This page is written from the tool registrations in the code, not from a captured `tools/list` response; the speed rules for this site forbid running the binary. `TestMCPSurfaceSensorBites` and `TestEveryMCPToolDeclaresAuthority` in `internal/architecture` guard the registrations.
 
@@ -54,6 +54,16 @@ A door loses its capacity (a repair, a tripped interlock). `propose_reschedule_p
 | `propose_reschedule_plan` | **L2** | `readOnlyHint: true` | `siteId` (required); either `doorCode` + `from` + `to` (the closed window, at most 14 days) or `closureId`; `horizonHours` (optional, 1..336, default 72) | Returns ONE stored plan (`planId`, `expiresAt` one hour on, status `PROPOSED`): per affected active appointment of the door the earliest valid slot of the same length (`RESCHEDULE` row with `to`), never before its own window start or now and starting at most `horizonHours` after that; and the appointments that cannot be placed as `UNPLACED` rows with a `reason` (`NO_SLOT_IN_HORIZON`, `NO_DOOR_FOR_DIRECTION`, `CARRIER_SUSPENDED`, `NOT_RESCHEDULABLE`). Nothing affected: status `NO_ACTION`, no `planId`, nothing stored. It writes only the plan row; no appointment, door or calendar changes. Call it BEFORE scheduling the closure, which is refused while appointments cover it. |
 | `apply_reschedule_plan` | **L3** | `destructiveHint: true`, `idempotentHint: true` | `planId`, `idempotencyKey` (required); `proposalId` (default: the plan id), `approvedBy`, `agentId` | Runs the reschedule use case for every `RESCHEDULE` row in plan order, inside the idempotency guard, with the version the proposal saw. A row whose appointment changed since (another version, no longer `BOOKED`) is `SKIPPED` with the reason; a row the calendar now refuses is `FAILED` with the refusal; the others still move. The plan becomes `APPLIED` and can never be applied again (`plan-already-applied`); past its expiry it is refused (`plan-expired`). Every `DockAppointmentRescheduled` it raises carries `initiated_by`. |
 
+### The pre-shift dock briefing (ADR 0016)
+
+`get_dock_briefing` (L1, read-only) answers what a dock planner looks at before a shift, for one site and day, in one read.
+
+| Tool | Level | Annotations | Input fields | Effect |
+|---|---|---|---|---|
+| `get_dock_briefing` | **L1** | `readOnlyHint: true` | `siteId`, `date` (YYYY-MM-DD) (required); `timezone` (IANA name, default `UTC`: whose day it is, 23 or 25 hours when the clocks change) | `counts` (exact) and four lists, each cut at 50 rows (`truncated`): **`overbookedHours`**, the hours with more active appointments (BOOKED, CHECKED_IN) than doors that can take a truck (a door closed or outside its operating hours for any part of an hour counts as closed for it; door double booking is refused at booking, so this list only fills when a closure or the hours changed under existing bookings, for example after a physical door change); **`missingReferences`**, the BOOKED appointments the booking rule (`References.Check`) would refuse today against the local copies: `UNKNOWN_OR_CANCELLED_ASN` (the ASNs in `detail`) or `MISSING_OUTBOUND_REFERENCE` (no shipment reference and no known cpt id); **`atRisk`**, the BOOKED appointments flagged at risk, the listing behind `list_at_risk_appointments`, with cause and ETA; **`suspendedCarriers`**, the suspended carriers that still hold BOOKED appointments of the day, with those appointments. It changes nothing. |
+
+An out-of-range day is refused with `invalid-briefing-query` (FINAL, [ADR 0014](/docs/adr/0014-idempotency-replay-classes)); a bad `date` or `timezone` with `invalid-argument`. The prompt `pre_shift_dock_briefing` carries the procedure.
+
 ### The late-arrival policy (opt-in, ADR 0016)
 
 `propose_late_arrival_actions` is the second proposal of the same plan. A site opts in by declaring `lateArrivalGraceMinutes` above 0 (and optionally `noShowAfterMinutes`) in its calendar settings (`PUT /sites/{siteId}/dock-calendar/settings`, `get_dock_calendar` shows both); with the default 0 the tool answers `NO_ACTION` and proposes nothing. Both durations count from the start of the booked window.
@@ -83,6 +93,7 @@ Scoped read models (L1 by nature, JSON), each backed by the same use case as the
 | `plan_dock_booking` | Procedure for booking or moving a carrier visit: read the calendar rules, find a free door window, check the ASN is on no other appointment, confirm with a person, book with an idempotency key, read the typed refusals. |
 | `reschedule_after_door_closure` | Procedure for a door that loses its capacity: propose ONE stored plan, show every row to a person, apply it once after approval, read the outcome row by row. |
 | `handle_late_arrivals` | Procedure for the opt-in late-arrival policy: propose ONE stored plan (next slot, or no-show to free the door), show every row to a person, apply it once after approval. |
+| `pre_shift_dock_briefing` | Procedure for the start of a shift: read the dock briefing of a site and day and report it list by list, changing nothing. |
 | `triage_at_risk_appointments` | Procedure for at-risk appointments: read the cause, compare the ETA with the window, propose a concrete reschedule, wait for confirmation, escalate when no ETA was reported. |
 
 ## Operating notes

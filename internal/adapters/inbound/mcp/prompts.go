@@ -62,6 +62,18 @@ Procedure:
 
 Done means: you reported the planId, the status of the plan and, for every row, what happened to the appointment.`
 
+// preShiftBriefingSOP is the procedure of the pre_shift_dock_briefing prompt (ADR 0016, YF-34).
+const preShiftBriefingSOP = `You are helping a dock planner start a shift. get_dock_briefing is one read (L1): it changes nothing.
+
+Procedure:
+1. Call get_dock_briefing(siteId, date, timezone) for the day and the zone of the site (YYYY-MM-DD; the zone is an IANA name, UTC when you do not know it). Read counts first: they are exact; every list is cut at 50 rows, and truncated=true means page list_appointments for the rest.
+2. overbookedHours: hours with more appointments than open doors (a door closed for any part of the hour counts as closed for it). Name each hour, how many trucks and how many open doors; if a door closure explains it, say which door is closed.
+3. missingReferences: BOOKED appointments whose ASNs are unknown or cancelled (UNKNOWN_OR_CANCELLED_ASN, detail lists the ASNs) or an outbound visit with no shipment reference and no known cpt id (MISSING_OUTBOUND_REFERENCE). Say who has to fix what: the references belong to inbound-receiving and process-path-management, not to you.
+4. atRisk: BOOKED appointments flagged at risk, with the cause and the ETA. suspendedCarriers: suspended carriers that still hold BOOKED appointments, with those appointments: a person decides whether to cancel or reinstate.
+5. When an hour is overbooked, or a closure leaves trucks without a door, the next step is the reschedule_after_door_closure prompt; for late trucks, handle_late_arrivals. You change nothing here and you never reschedule or cancel from a briefing.
+
+Done means: you reported the four lists in that order, each row with its appointment id, door and window, and said "nothing to report" for an empty list.`
+
 // registerPrompts adds the workflow prompts (operational SOPs). Prompts are L1
 // by nature and, per the charter, need no tool Meta.
 func (d Deps) registerPrompts(server *mcp.Server) {
@@ -81,6 +93,10 @@ func (d Deps) registerPrompts(server *mcp.Server) {
 		"Standard operating procedure for appointments that did not arrive in their window under the site's opt-in late-arrival policy: propose ONE stored plan (next slot, or no-show to free the door), show it to a person, apply it once after approval.",
 		"How to handle late arrivals: propose a plan under the site's policy, get it approved, apply it once, report every row.",
 		lateArrivalsSOP)
+	addSOP(server, "pre_shift_dock_briefing",
+		"Standard operating procedure for the start of a shift: read the dock briefing of a site and day (overbooked hours, missing references, at-risk arrivals, suspended carriers with bookings) and report it list by list.",
+		"How to brief a shift: one read of the dock briefing, reported list by list, nothing changed.",
+		preShiftBriefingSOP)
 }
 
 func addSOP(server *mcp.Server, name, description, resultDescription, text string) {

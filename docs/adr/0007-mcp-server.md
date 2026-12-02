@@ -9,6 +9,9 @@ Amended in part by ADR 0012: five carrier registry tools (`list_carriers`, `get_
 `reinstate_carrier`) bring the surface from nine to fourteen tools; the rest of this ADR stands.
 Amended in part by ADR 0014 (2026-11-21): the write tools' idempotency guard stores a FINAL refusal and releases a RETRYABLE one
 (the replay classes of ADR 0014, through the `Failure` hook of `usecases.Idempotency`); the rest of this ADR stands.
+Amended in part by ADR 0016 (2026-12-02): four tools bring the surface from fourteen to eighteen (`propose_reschedule_plan` and
+`propose_late_arrival_actions`, authority L2; `apply_reschedule_plan`, L3; `get_dock_briefing`, L1), the appointment facts an MCP write raises
+carry `initiated_by`, and L2 (a recommendation that changes no appointment, door or calendar) joins L1 and L3; the rest of this ADR stands.
 
 ## Decisions
 

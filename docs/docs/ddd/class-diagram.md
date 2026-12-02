@@ -493,5 +493,5 @@ projectors; the `AdherenceReport` projector reads this context's own
 analytics topic.
 
 Omitted: the HTTP read path (`GET` routes read the repositories and
-`DoorAvailabilityView` directly); the MCP adapter (`internal/adapters/inbound/mcp`, seventeen tools: seven
+`DoorAvailabilityView` directly); the MCP adapter (`internal/adapters/inbound/mcp`, eighteen tools: eight
 L1 reads, two L2 plan proposals and eight L3 writes, service ADRs 0007, 0012 and 0016), the analytics projector and the report binary. There are no outbound HTTP clients: `sync_calls` is empty.

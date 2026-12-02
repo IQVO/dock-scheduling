@@ -47,6 +47,7 @@ var outsideTheStore = map[string]string{
 var mcpOnlyADRRows = map[string]bool{
 	"invalid-argument": true, "invalid-initiator": true, "invalid-appointment-id": true,
 	"invalid-plan-id": true, "invalid-plan-request": true, "plan-not-found": true, "plan-already-applied": true, "plan-expired": true,
+	"invalid-briefing-query": true,
 }
 
 func TestEveryCatalogueEntryDeclaresAReplayClass(t *testing.T) {

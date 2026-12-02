@@ -27,7 +27,7 @@ const authorityKey = "com.warehouse/authority"
 // TestMCPWriteToolsAreAtLeastL3) reserves L1/L2 for read tools, so the D-6
 // wording "L2" for the writes cannot hold (docs/adr/0007).
 var wantLevels = map[string]string{
-	"list_appointments": "L1", "get_appointment": "L1", "get_door_availability": "L1", "get_dock_calendar": "L1", "list_at_risk_appointments": "L1",
+	"list_appointments": "L1", "get_appointment": "L1", "get_door_availability": "L1", "get_dock_calendar": "L1", "list_at_risk_appointments": "L1", "get_dock_briefing": "L1",
 	"book_appointment": "L3", "reschedule_appointment": "L3", "cancel_appointment": "L3", "report_eta": "L3",
 	// The carrier registry (ADR 0012): two reads, three writes.
 	"list_carriers": "L1", "get_carrier": "L1",
@@ -48,9 +48,9 @@ var writeTools = []string{
 
 // maxTools is the tool budget: the charter's eight plus the ninth D-6 names,
 // plus the five carrier registry tools of ADR 0012 (which amends ADR 0007),
-// plus the three plan tools of ADR 0016 (two proposals, one apply). Raising it is a deliberate,
+// plus the three plan tools and the dock briefing of ADR 0016 (two proposals, one apply, one read). Raising it is a deliberate,
 // reviewed act: an ADR amendment.
-const maxTools = 17
+const maxTools = 18
 
 // outOfScopeWords must never appear in a tool name: arrival, check-in and door
 // release are yard facts applied from Kafka (decision: "physical facts owned by

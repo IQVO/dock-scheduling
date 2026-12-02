@@ -59,6 +59,7 @@ var errorCatalogue = []struct {
 	{dockplan.ErrPlanAlreadyApplied, "plan-already-applied", replayFinal},
 	{dockplan.ErrPlanExpired, "plan-expired", replayRetryable},
 	{usecases.ErrInvalidPlanRequest, "invalid-plan-request", replayFinal},
+	{usecases.ErrInvalidBriefingQuery, "invalid-briefing-query", replayFinal},
 	{dockcalendar.ErrUnknownClosure, "unknown-closure", replayFinal},
 	{dockcalendar.ErrClosureAlreadyLifted, "closure-already-lifted", replayFinal},
 

@@ -385,3 +385,11 @@ routes are served by the separate `reports` binary from the analytical database.
 - **Result:** the plan, or `NO_ACTION` (policy OFF, or nothing late) with nothing stored.
 
 `ApplyReschedulePlan` runs a `MARK_NO_SHOW` row through `DockAppointment.MarkNoShow` with the policy's instant (window start plus the no-show-after, the grace when 0) in place of window end plus the no-show grace, only while the site's policy still classifies the appointment `NO_SHOW`; otherwise the row is `FAILED`. It raises `DockAppointmentNoShow` with `initiated_by`.
+
+## GetDockBriefing
+
+- **Actor / trigger:** a dock planner or an agent at the start of a shift (MCP `get_dock_briefing`, L1).
+- **Inbound adapter:** MCP only (ADR 0016).
+- **Main flow:** for the site and the day range `[From, To)` (at most 25 hours): list the active appointments of the day (`ListPage`, BOOKED and CHECKED_IN); hand the closed spans of every door of the site (`DockCalendar.Availability`: outside operating hours, inside a closure) and the appointment windows to the pure `dockbriefing.Overbooked`; run `References.Check` over the BOOKED ones against the ASN and cpt local copies (one read each); list the at-risk BOOKED ones through the same listing as `ListAtRisk`; match the suspended carriers of the registry with the SCACs of the BOOKED ones. Changes nothing.
+- **Errors:** `ErrInvalidBriefingQuery`, `ErrInvalidSiteID`.
+- **Result:** exact counts and four lists cut at 50 rows each.

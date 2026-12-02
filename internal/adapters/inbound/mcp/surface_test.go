@@ -101,7 +101,7 @@ func TestSurface_PromptsCarryTheProcedures(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	sort.Strings(names)
-	if strings.Join(names, ",") != "handle_late_arrivals,plan_dock_booking,reschedule_after_door_closure,triage_at_risk_appointments" {
+	if strings.Join(names, ",") != "handle_late_arrivals,plan_dock_booking,pre_shift_dock_briefing,reschedule_after_door_closure,triage_at_risk_appointments" {
 		t.Fatalf("prompts = %v", names)
 	}
 	wantTools := map[string][]string{
