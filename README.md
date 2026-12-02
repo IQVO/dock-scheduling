@@ -21,7 +21,7 @@ The documentation site of this service is published at **https://iqvo.github.io/
 | Page | What it holds |
 | --- | --- |
 | [Introduction](https://iqvo.github.io/dock-scheduling/docs/overview/introduction) | What the service owns and does not own, its capabilities |
-| [Architecture](https://iqvo.github.io/dock-scheduling/docs/overview/architecture) | Hexagonal layout, the six binaries, container diagram, data stores |
+| [Architecture](https://iqvo.github.io/dock-scheduling/docs/overview/architecture) | Hexagonal layout, the seven binaries, container diagram, data stores |
 | [Quickstart](https://iqvo.github.io/dock-scheduling/docs/overview/quickstart) | Prerequisites, make targets, first calls |
 | [Configuration](https://iqvo.github.io/dock-scheduling/docs/operations/configuration) | Every environment variable per binary |
 | [Runbook](https://iqvo.github.io/dock-scheduling/docs/operations/runbook) | Helm chart, probes, migrations, Kafka topics and groups, outbox relay, DLQ, sweep |
@@ -36,7 +36,7 @@ The documentation site of this service is published at **https://iqvo.github.io/
 | [Events](https://iqvo.github.io/dock-scheduling/docs/api-reference/events) | The CloudEvents catalogue |
 | [MCP tools](https://iqvo.github.io/dock-scheduling/docs/mcp/tools) | Every MCP tool, resource and prompt |
 | [Integration](https://iqvo.github.io/dock-scheduling/docs/ecosystem/integration) | Upstreams, downstreams, absent edges |
-| [ADRs](https://iqvo.github.io/dock-scheduling/docs/adr) | The thirteen architecture decision records |
+| [ADRs](https://iqvo.github.io/dock-scheduling/docs/adr) | The fifteen architecture decision records |
 
 ## Binaries
 
@@ -44,6 +44,7 @@ The documentation site of this service is published at **https://iqvo.github.io/
 | --- | --- |
 | `cmd/api` | REST API, in-process outbox relay and the Kafka consumers |
 | `cmd/mcp` | MCP server over the same use cases |
+| `cmd/a2a` | A2A agent (two skills, ADR 0015) over the same use cases |
 | `cmd/projector` | The only writer of the analytical database |
 | `cmd/reports` | Read-only reports over the analytical database |
 | `cmd/relay` | Optional stand-alone outbox relay |
