@@ -446,6 +446,7 @@ paths:
       - $ref: "#/components/parameters/SiteId"
     put:
       operationId: declareCalendarSettings
+      x-no-event-reason: "Updates the site's booking settings and bumps the calendar version; no event is raised (DockCalendar.DeclareSettings)."
       summary: Declare the booking settings of a site
       description: |
         Sets `maxWindowMinutes` (1..240), `slotGranularityMinutes` (1..240), `arrivalToleranceMinutes` (0..240) and
