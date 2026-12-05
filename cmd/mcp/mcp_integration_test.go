@@ -217,7 +217,12 @@ func TestMCP_RealPostgres(t *testing.T) {
 		t.Fatalf("connect over Streamable HTTP: %v", err)
 	}
 	t.Cleanup(func() { _ = session.Close() })
-	start := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Hour)
+	// Two days ahead at a fixed hour. The journey moves the first booking four hours
+	// later and must keep it on the same UTC day the briefing asks for, so the start
+	// may not follow the wall-clock hour: a run after 20:00Z moved it past midnight
+	// and the briefing of that day counted nothing.
+	day := time.Now().UTC().AddDate(0, 0, 2)
+	start := time.Date(day.Year(), day.Month(), day.Day(), 10, 0, 0, 0, time.UTC)
 	j := &journey{srv: srv, session: session, databaseURL: databaseURL, start: start, end: start.Add(2 * time.Hour)}
 
 	t.Run("probes answer and the MCP endpoint is on both paths", j.probes)
