@@ -54,7 +54,7 @@ type AppointmentRepo interface {
 	// ListBookedOnRetiredDoors returns, by window start, at most limit ids of
 	// the BOOKED appointments whose window starts at or after t on a door the
 	// local door copy no longer holds (decommissioned or re-registered with
-	// another role).
+	// another role), except those whose door a trailer docked at (door override).
 	ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) ([]string, error)
 	// ListPage returns at most limit appointments matching the filter ordered
 	// by (window start, id), strictly after `after` (nil = first page).

@@ -159,7 +159,7 @@ func (a appts) ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit 
 	a.s.locked(ctx, func() {
 		for _, r := range sortedPage(a.all(), nil, 1<<30) {
 			_, known := a.s.st.doors[r.DoorCode]
-			if r.State == dockappointment.Booked && !r.WindowStart.Before(t) && !known && len(ids) < limit {
+			if r.State == dockappointment.Booked && !r.WindowStart.Before(t) && !r.DoorOverride && !known && len(ids) < limit {
 				ids = append(ids, r.ID)
 			}
 		}

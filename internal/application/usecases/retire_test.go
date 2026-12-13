@@ -2,11 +2,17 @@ package usecases_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/ports"
+	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 	"github.com/claudioed/dock-scheduling/internal/application/views"
+	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
+	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
 func (e *env) view(id string) views.AppointmentView {
@@ -135,5 +141,152 @@ func TestTheNoShowSweepAlsoRehomesWhatIsLeftOnARetiredDoor(t *testing.T) {
 	must(t, err)
 	if v := e.view(id); v.DoorCode != "D-BOTH" || res.Count != 0 {
 		t.Fatalf("appointment = %+v, sweep = %+v: want it moved, and the no-show count unchanged", v, res)
+	}
+}
+
+func TestAnEarlyDockedTrailerOnADoorUnknownToTheCopyIsLeftAloneByTheSweep(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at10, at12, "ASN-1"))
+	e.clock.now = at8
+	must(t, e.svc.ConsumeTrailerDocked(ctx, e.eventID(), "", id, "D-YARD9", at8))
+	before := e.view(id)
+	_, err := e.svc.RunNoShowSweep(ctx)
+	must(t, err)
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-YARD9" || v.Version != before.Version {
+		t.Fatalf("before=%+v after=%+v: the trailer is physically at D-YARD9", before, v)
+	}
+}
+
+func TestAnEarlyDockedTrailerStaysWhenItsDoorIsRetired(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at10, at12, "ASN-1"))
+	e.clock.now = at8
+	must(t, e.svc.ConsumeTrailerDocked(ctx, e.eventID(), "", id, "D-BOTH", at8))
+	before := e.view(id)
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, e.eventID(), "D-BOTH"))
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-BOTH" || v.Version != before.Version {
+		t.Fatalf("before=%+v after=%+v: the trailer is physically at D-BOTH", before, v)
+	}
+}
+
+func TestRetiringADoorSkipsACandidateDoorClosedOverTheWindow(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at8, at10, "ASN-1"))
+	_, err := e.svc.ScheduleDoorClosure(ctx, usecases.ClosureCommand{SiteID: "WH1", DoorCode: "D-BOTH", From: at9, To: at10, Reason: "leveller"})
+	must(t, err)
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, e.eventID(), "D-IN"))
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-BOTH2" {
+		t.Fatalf("appointment = %+v, want it on D-BOTH2: D-BOTH is closed 09:00-10:00", v)
+	}
+}
+
+func TestRetiringADoorMovesASuspendedCarriersAppointment(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.registerCarrier("ACMF", "ACME Freight", "1234567", "654321")
+	id := e.book(inboundCmd("D-IN", at8, at10, "ASN-1"))
+	e.suspend("ACMF") // the suspension keeps the booking; the carrier did nothing
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, e.eventID(), "D-IN"))
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-BOTH" {
+		t.Fatalf("appointment = %+v, want it moved to D-BOTH, not cancelled", v)
+	}
+	// the carrier rule still holds for a move the carrier asks for
+	if _, err := e.svc.RescheduleAppointment(ctx, usecases.RescheduleCommand{AppointmentID: id, DoorCode: "D-BOTH2", WindowStart: at8, WindowEnd: at10}); !errors.Is(err, carrier.ErrCarrierSuspended) {
+		t.Fatalf("a requested reschedule of a suspended carrier = %v, want ErrCarrierSuspended", err)
+	}
+}
+
+// failingDoors fails the door read of one door once armed: an infra error, not a refusal.
+type failingDoors struct {
+	ports.DoorView
+	door  shared.DoorCode
+	armed bool
+}
+
+var errInfra = errors.New("connection reset")
+
+func (f *failingDoors) Door(ctx context.Context, code shared.DoorCode) (*dockappointment.Door, error) {
+	if f.armed && code == f.door {
+		return nil, errInfra
+	}
+	return f.DoorView.Door(ctx, code)
+}
+
+func TestAnInfraErrorWhileRehomingAbortsTheWholeRetirement(t *testing.T) {
+	fd := &failingDoors{door: "D-BOTH"}
+	e := newEnvWith(t, func(d *usecases.Deps) { fd.DoorView = d.Doors; d.Doors = fd })
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at8, at10, "ASN-1"))
+	events := len(e.eventNames())
+	fd.armed = true
+	if err := e.svc.ConsumeSlotDecommissioned(ctx, "evt-retire", "D-IN"); !errors.Is(err, errInfra) {
+		t.Fatalf("ConsumeSlotDecommissioned = %v, want the infra error", err)
+	}
+	fd.armed = false
+	if d, _ := e.store.Doors().Door(ctx, "D-IN"); d == nil {
+		t.Fatal("the door removal must roll back with the failed rehome")
+	}
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-IN" || v.Version != 1 || len(e.eventNames()) != events {
+		t.Fatalf("appointment = %+v, events %d -> %d: want nothing changed", v, events, len(e.eventNames()))
+	}
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, "evt-retire", "D-IN")) // the redelivery applies it
+	if v := e.view(id); v.DoorCode != "D-BOTH" {
+		t.Fatalf("after the redelivery = %+v", v)
+	}
+}
+
+// listedAppointments answers the retired-door listing with a fixed list (a
+// listing taken before the appointment or its door changed), or an error.
+type listedAppointments struct {
+	ports.AppointmentRepo
+	ids []string
+	err error
+}
+
+func (l *listedAppointments) ListBookedOnRetiredDoors(context.Context, time.Time, int) ([]string, error) {
+	return l.ids, l.err
+}
+
+func TestTheSweepLeavesAListedAppointmentWhoseDoorCameBack(t *testing.T) {
+	la := &listedAppointments{}
+	e := newEnvWith(t, func(d *usecases.Deps) { la.AppointmentRepo = d.Appointments; d.Appointments = la })
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at8, at10, "ASN-1"))
+	la.ids = []string{id} // listed while D-IN was gone; facility-layout registered it again since
+	res, err := e.svc.RunRetiredDoorPass(ctx)
+	must(t, err)
+	if v := e.view(id); v.DoorCode != "D-IN" || v.Version != 1 || res.Count != 1 {
+		t.Fatalf("appointment = %+v, pass = %+v: want it left on D-IN", v, res)
+	}
+}
+
+func TestTheSweepLeavesAListedAppointmentWhoseWindowHasStarted(t *testing.T) {
+	la := &listedAppointments{}
+	e := newEnvWith(t, func(d *usecases.Deps) { la.AppointmentRepo = d.Appointments; d.Appointments = la })
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at8, at10, "ASN-1"))
+	must(t, e.store.Doors().RemoveDoor(ctx, "D-IN"))
+	la.ids = []string{id}
+	e.clock.now = at9 // the window started after the listing
+	_, err := e.svc.RunRetiredDoorPass(ctx)
+	must(t, err)
+	if v := e.view(id); v.State != "BOOKED" || v.DoorCode != "D-IN" || v.Version != 1 {
+		t.Fatalf("appointment = %+v, want it untouched: the truck may be at D-IN", v)
+	}
+}
+
+func TestTheSweepReturnsARetiredDoorPassFailureWithTheNoShowResult(t *testing.T) {
+	la := &listedAppointments{}
+	e := newEnvWith(t, func(d *usecases.Deps) { la.AppointmentRepo = d.Appointments; d.Appointments = la })
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-BOTH", at8, at10))
+	la.err = errInfra
+	e.clock.now = at10.Add(time.Hour)
+	res, err := e.svc.RunNoShowSweep(ctx)
+	if !errors.Is(err, errInfra) || res.Count != 1 || res.AppointmentIDs[0] != id {
+		t.Fatalf("sweep = %+v, %v: want the no-show result and the pass error", res, err)
 	}
 }

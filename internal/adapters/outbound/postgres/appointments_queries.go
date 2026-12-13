@@ -112,7 +112,7 @@ func (r *AppointmentRepo) ids(ctx context.Context, what, sql string, args ...any
 // ListBookedOnRetiredDoors implements ports.AppointmentRepo.
 func (r *AppointmentRepo) ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) ([]string, error) {
 	return r.ids(ctx, "query bookings on retired doors", `
-		SELECT appointment_id FROM dock_appointments a WHERE state = 'BOOKED' AND window_start >= $1
+		SELECT appointment_id FROM dock_appointments a WHERE state = 'BOOKED' AND window_start >= $1 AND NOT door_override
 		AND NOT EXISTS (SELECT 1 FROM doors d WHERE d.door_code = a.door_code)`+startOrder+` LIMIT $2`, t.UTC(), limit)
 }
 

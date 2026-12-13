@@ -16,15 +16,27 @@ import (
 const retireBatch = 100
 
 // retireDoor removes a door from the local copy and rehomes its future
-// BOOKED appointments, in the caller's unit of work (ADR 0017). The door lock
-// is taken first, so a booking that already read the door commits before the
-// listing and one that has not yet read it finds the door gone. An appointment
-// whose window has started, or that is CHECKED_IN, stays where it is: the truck
-// may already be at that door.
+// BOOKED appointments, in the caller's unit of work (ADR 0017). A door the
+// copy does not hold as bookable (unknown, pending its zone, or a non-dock
+// slot) is only removed. Otherwise the site's calendar lock is taken first,
+// then the door lock: the order a closure takes, so two retirements of one
+// site run one after the other instead of waiting on each other's doors. The
+// door lock makes a booking that already read the door commit before the
+// listing, and one that has not yet read it find the door gone.
 func (s *Service) retireDoor(ctx context.Context, code string) error {
 	door, err := shared.NewDoorCode(code)
 	if err != nil {
 		return s.d.Doors.RemoveDoor(ctx, code) // no appointment can name an invalid door code
+	}
+	known, err := s.d.Doors.Door(ctx, door)
+	if err != nil {
+		return err
+	}
+	if known == nil {
+		return s.d.Doors.RemoveDoor(ctx, code)
+	}
+	if _, err := s.d.Calendars.GetForUpdate(ctx, known.Site); err != nil {
+		return err
 	}
 	if err := s.d.Appointments.LockDoor(ctx, door); err != nil {
 		return err
@@ -42,7 +54,7 @@ func (s *Service) retireDoor(ctx context.Context, code string) error {
 		if done == retireBatch {
 			break
 		}
-		if a.State() != dockappointment.Booked || a.Window().Start().Before(now) {
+		if !rehomeable(a, now) {
 			continue
 		}
 		if _, err := s.rehome(ctx, a.ID().String(), now); err != nil {
@@ -53,9 +65,18 @@ func (s *Service) retireDoor(ctx context.Context, code string) error {
 	return nil
 }
 
+// rehomeable says whether a retirement moves the appointment: only a BOOKED
+// one whose window has not started and whose door no trailer docked at. A
+// CHECKED_IN one, a started window, or a door set by the yard's dock fact
+// (the trailer is physically there) stays; the yard's door facts settle it.
+func rehomeable(a *dockappointment.DockAppointment, now time.Time) bool {
+	return a.State() == dockappointment.Booked && !a.Window().Start().Before(now) && !a.DoorOverride()
+}
+
 // rehome moves one BOOKED appointment to the first door of its site (by door
-// code) that takes the same window under the reschedule rules, or cancels it
-// with DOOR_RETIRED when none does. It reports whether the appointment moved.
+// code) that takes the same window under the reschedule rules, the carrier
+// rule aside (the service starts this move), or cancels it with DOOR_RETIRED
+// when none does. It reports whether the appointment moved.
 func (s *Service) rehome(ctx context.Context, id string, now time.Time) (bool, error) {
 	a, err := s.d.Appointments.GetForUpdate(ctx, id)
 	if err != nil {
@@ -67,9 +88,9 @@ func (s *Service) rehome(ctx context.Context, id string, now time.Time) (bool, e
 	}
 	w := a.Window()
 	for _, d := range doors {
-		_, err := s.RescheduleAppointment(ctx, RescheduleCommand{
+		_, err := s.reschedule(ctx, RescheduleCommand{
 			AppointmentID: id, DoorCode: d.Code.String(), WindowStart: w.Start(), WindowEnd: w.End(), ExpectedVersion: a.Version(),
-		})
+		}, false)
 		if err == nil {
 			return true, nil
 		}
@@ -115,17 +136,25 @@ func (s *Service) RunRetiredDoorPass(ctx context.Context) (views.SweepResult, er
 }
 
 // rehomeLeftover rehomes one listed appointment in its own unit of work,
-// unless it moved on or its door came back since the listing.
+// unless it moved on or its door came back since the listing. The site's
+// calendar lock is taken before the row lock, the order retireDoor takes.
 func (s *Service) rehomeLeftover(ctx context.Context, id string, now time.Time) error {
 	return s.d.UoW.Do(ctx, func(ctx context.Context) error {
-		a, err := s.d.Appointments.GetForUpdate(ctx, id)
+		peek, err := s.d.Appointments.Get(ctx, id)
 		if errors.Is(err, ports.ErrNotFound) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if a.State() != dockappointment.Booked || a.Window().Start().Before(now) {
+		if _, err := s.d.Calendars.GetForUpdate(ctx, peek.SiteID()); err != nil {
+			return err
+		}
+		a, err := s.d.Appointments.GetForUpdate(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !rehomeable(a, now) {
 			return nil
 		}
 		if d, err := s.d.Doors.Door(ctx, a.DoorCode()); err != nil || d != nil {

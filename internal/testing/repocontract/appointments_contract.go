@@ -138,6 +138,17 @@ func runActiveByAsnAndDoor(t *testing.T, f Factory) {
 	}
 }
 
+// seedDockedEarly saves appointment 7, whose trailer docked early at D9 (a
+// door unknown to the copy): the yard's door wins, it is never listed retired.
+func seedDockedEarly(t *testing.T, e Env) {
+	t.Helper()
+	docked := book(t, 7, "D3", 2, "ASN-E")
+	if _, err := docked.ReassignDoor("D9", base); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, e, docked, 0)
+}
+
 // runRetiredDoors: the BOOKED appointments from t on whose door has no row in
 // the door copy, by window start; a cancellation with DOOR_RETIRED is stored.
 func runRetiredDoors(t *testing.T, f Factory) {
@@ -147,6 +158,7 @@ func runRetiredDoors(t *testing.T, f Factory) {
 	if err := e.Doors.UpsertDoor(ctx, "D2", "zone-pending", shared.FlowBoth, ""); err != nil {
 		t.Fatal(err) // a row whose zone has not arrived is not retired
 	}
+	seedDockedEarly(t, e)
 	got, err := e.Appointments.ListBookedOnRetiredDoors(ctx, base, 10)
 	if err != nil || len(got) != 2 || got[0] != apptID(6) || got[1] != apptID(3) {
 		t.Fatalf("ListBookedOnRetiredDoors = %v, %v", got, err)
