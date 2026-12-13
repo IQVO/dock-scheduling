@@ -49,7 +49,7 @@ one table in `internal/domain/standards`, and an event with no honest mapping ca
 | --- | --- | --- | --- | --- | --- |
 | `DockAppointmentBooked` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentBooked` | integration + analytics twin | `appointment_id`, `site_id`, `direction`, `door_code`, `carrier`, `carrier_scac`, `window_start`, `window_end`, `asn_numbers`, `cpt_id`, `shipment_refs`, `expected_seal_number`, `arrival_tolerance_minutes`, `provenance`, `version` | `BookAppointment` | `yard-management`, `warehouse-planning`, `inbound-receiving`, `outbound-shipping` |
 | `DockAppointmentRescheduled` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentRescheduled` | integration + analytics twin | `appointment_id`, `site_id`, `door_code`, `previous_door_code`, `window_start`, `window_end`, `previous_window_start`, `previous_window_end`, `arrival_tolerance_minutes`, `version` | `RescheduleAppointment` (window and/or door; carries `previous_door_code`) | `yard-management`, `warehouse-planning`, `inbound-receiving` |
-| `DockAppointmentCancelled` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled` | integration + analytics twin | `appointment_id`, `site_id`, `door_code`, `reason`, `version` | `CancelAppointment` (carrier or planner request; policies `CancelOnVisitRejected` with `TURNED_AWAY` and `CancelWhenAllAsnsCancelled` with `ASN_CANCELLED`) | `yard-management`, `warehouse-planning`, `inbound-receiving` |
+| `DockAppointmentCancelled` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCancelled` | integration + analytics twin | `appointment_id`, `site_id`, `door_code`, `reason`, `version` | `CancelAppointment` (carrier or planner request; policies `CancelOnVisitRejected` with `TURNED_AWAY` and `CancelWhenAllAsnsCancelled` with `ASN_CANCELLED`; a retired door with `DOOR_RETIRED`, ADR 0017) | `yard-management`, `warehouse-planning`, `inbound-receiving` |
 | `DockAppointmentNoShow` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentNoShow` | integration + analytics twin | `appointment_id`, `site_id`, `door_code`, `direction`, `carrier_scac`, `window_end`, `version` | `MarkNoShow` (policy `NoShowSweep`) | `yard-management`, `warehouse-planning`, `exception-management` |
 | `DockAppointmentDoorReassigned` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentDoorReassigned` | integration + analytics twin | `appointment_id`, `site_id`, `from_door_code`, `to_door_code`, `version` | `ReassignDoor` (policy `ActualDoorWins`) | `inbound-receiving` |
 | `DockAppointmentCheckedIn` | `com.warehouse.wms.dock-scheduling.dockappointment.DockAppointmentCheckedIn` | analytics only | `appointment_id`, `site_id`, `door_code`, `checked_in_at`, `arrival_status`, `visit_id`, `version` | `RecordArrival` (policy `ArrivalFromGate`) | analytics only |
@@ -84,7 +84,7 @@ Stream: `integration + analytics twin` is `warehouse.dock-scheduling.events` plu
 Enumerations used in the payloads: `direction` is `INBOUND` or `OUTBOUND`;
 `arrival_status` is `EARLY`, `ON_TIME` or `LATE`; `reason` of
 `DockAppointmentCancelled` is a `CancellationReason` (`CARRIER_REQUEST`,
-`SITE_REQUEST`, `ASN_CANCELLED`, `TURNED_AWAY`); `cause` of
+`SITE_REQUEST`, `ASN_CANCELLED`, `TURNED_AWAY`, `DOOR_RETIRED`); `cause` of
 `DockAppointmentAtRisk` is an `AtRiskCause` (`LATE_ETA`,
 `DOOR_REASSIGNED_OVERLAP`).
 

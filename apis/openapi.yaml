@@ -254,8 +254,8 @@ paths:
       summary: Cancel an appointment
       description: |
         Cancels a `BOOKED` or `CHECKED_IN` appointment and frees its door window. `reason` is `CARRIER_REQUEST` or
-        `SITE_REQUEST` (the dock planner); `TURNED_AWAY` (gate refusal) and `ASN_CANCELLED` (every ASN cancelled) are set only by
-        the service. Requires an `Idempotency-Key`; `If-Match` is honoured. Publishes `DockAppointmentCancelled`.
+        `SITE_REQUEST` (the dock planner); `TURNED_AWAY` (gate refusal), `ASN_CANCELLED` (every ASN cancelled) and
+        `DOOR_RETIRED` (the door was retired and no other door took the window, ADR 0017) are set only by the service. Requires an `Idempotency-Key`; `If-Match` is honoured. Publishes `DockAppointmentCancelled`.
       tags: [Appointments]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1333,7 +1333,7 @@ components:
                 type: https://errors.dock-scheduling.warehouse-systems.dev/invalid-reason
                 title: Cancellation reason is invalid
                 status: 422
-                detail: cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED or TURNED_AWAY
+                detail: cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY or DOOR_RETIRED
                 instance: /appointments/appt-123e4567-e89b-12d3-a456-426614174000/cancellations
             invalidEta:
               summary: ErrInvalidEta
@@ -1484,7 +1484,7 @@ components:
       properties:
         reason:
           type: string
-          description: "`TURNED_AWAY` and `ASN_CANCELLED` are set by the service only."
+          description: "`TURNED_AWAY`, `ASN_CANCELLED` and `DOOR_RETIRED` are set by the service only."
           enum: [CARRIER_REQUEST, SITE_REQUEST]
     EtaReportRequest:
       type: object
@@ -1542,7 +1542,7 @@ components:
           nullable: true
           enum: [LATE_ETA, DOOR_REASSIGNED_OVERLAP]
         completedAt: { type: string, format: date-time, nullable: true }
-        cancellationReason: { type: string, nullable: true, enum: [CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY] }
+        cancellationReason: { type: string, nullable: true, enum: [CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY, DOOR_RETIRED] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       example:
