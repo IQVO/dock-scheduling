@@ -278,11 +278,13 @@ func TestFacility_NonDockRolesAreNotDoorsAndAbsentRoleIsStorage(t *testing.T) {
 	}
 }
 
-func TestFacility_DecommissionBlocksNewBookingsButKeepsExistingAppointments(t *testing.T) {
+func TestFacility_DecommissionBlocksNewBookingsAndMovesTheFutureAppointment(t *testing.T) {
 	w := newWorld(t)
 	w.seedBooked()
 	w.handle(w.facility(), fixture(t, "facility_LocationSlotDecommissioned"))
-	w.wantState(fixtureAppointment, "BOOKED") // D-7: existing appointments untouched
+	if s := w.wantState(fixtureAppointment, "BOOKED"); s.Door != "WH1-DOCK-D02" { // ADR 0017: the other inbound door takes it
+		t.Fatalf("appointment = %+v, want it moved to WH1-DOCK-D02", s)
+	}
 	w.ids.ids = []string{"appt-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
 	_, err := w.svc.BookAppointment(context.Background(), inboundBooking(fixtureDoor))
 	if !errors.Is(err, dockappointment.ErrUnknownDoor) {

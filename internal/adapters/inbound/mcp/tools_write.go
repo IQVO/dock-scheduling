@@ -186,7 +186,7 @@ func (in cancelInput) command() (usecases.CancelCommand, error) {
 		return usecases.CancelCommand{}, argError("expectedVersion must not be negative")
 	}
 	// Over REST (and here) only the two caller-chosen reasons are accepted;
-	// ASN_CANCELLED and TURNED_AWAY belong to the policies.
+	// ASN_CANCELLED, TURNED_AWAY and DOOR_RETIRED belong to the policies.
 	if in.Reason != string(dockappointment.CarrierRequest) && in.Reason != string(dockappointment.SiteRequest) {
 		return usecases.CancelCommand{}, dockappointment.ErrInvalidReason
 	}

@@ -177,7 +177,7 @@ func TestCancelNarrowsTheReasonsAndFreesTheDoor(t *testing.T) {
 	id := e.book("D-IN", at8, at10, "ASN-1")
 	path := "/appointments/" + id + "/cancellations"
 
-	for _, reason := range []string{"TURNED_AWAY", "ASN_CANCELLED", "BORED", ""} {
+	for _, reason := range []string{"TURNED_AWAY", "ASN_CANCELLED", "DOOR_RETIRED", "BORED", ""} {
 		wantProblem(t, e.post(path, fmt.Sprintf(`{"reason":%q}`, reason)), 422, "invalid-reason")
 	}
 	wantProblem(t, e.do(req{method: http.MethodPost, path: path, body: `{"reason":"SITE_REQUEST"}`, headers: map[string]string{"If-Match": `W/"9"`}}), 412, "precondition-failed")

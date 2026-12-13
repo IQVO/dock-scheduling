@@ -29,3 +29,4 @@ DockAppointmentDoorReassigned rows of ADR 0002 and ADR 0004 and the analytics-on
 | [0014](./0014-idempotency-replay-classes.md) | Every problem type has a replay class; a retryable refusal is not stored | Accepted (2026-11-21) |
 | [0015](./0015-a2a-inbound-adapter.md) | A2A inbound adapter: two goal-shaped skills (appointment_options L1, book_or_reschedule_appointment L3) over the MCP use cases | Accepted (2026-12-02) |
 | [0016](./0016-agent-planning-and-attribution.md) | Agent planning: attributed appointment facts, a stored reschedule plan (propose L2, apply L3), a late-arrival and no-show policy and a pre-shift dock briefing | Accepted (2026-12-02) |
+| [0017](./0017-a-retired-door-rehomes-its-appointments.md) | A retired door rehomes its future appointments: moved to a free door of the site, else cancelled with DOOR_RETIRED | Accepted (2026-12-13) |

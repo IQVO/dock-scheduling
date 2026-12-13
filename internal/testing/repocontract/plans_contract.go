@@ -147,4 +147,23 @@ func runSiteDoors(t *testing.T, f Factory) {
 	if other, _ := e.Doors.SiteDoors(ctx, "WH2"); len(other) != 1 || other[0].Code != "WH2-D1" {
 		t.Fatalf("doors of WH2 = %+v", other)
 	}
+	runSiteDoorsBytewise(t, e)
+}
+
+// runSiteDoorsBytewise: door codes sort bytewise, upper case before lower case
+// and punctuation counted, whatever the database's default collation.
+func runSiteDoorsBytewise(t *testing.T, e Env) {
+	ctx := context.Background()
+	for _, step := range []error{
+		e.Doors.UpsertZone(ctx, "zone-3", "WH3"),
+		e.Doors.UpsertDoor(ctx, "d-1", "zone-3", shared.FlowBoth, ""), e.Doors.UpsertDoor(ctx, "D2", "zone-3", shared.FlowBoth, ""),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	got, err := e.Doors.SiteDoors(ctx, "WH3")
+	if err != nil || len(got) != 2 || got[0].Code != "D2" || got[1].Code != "d-1" {
+		t.Fatalf("doors of WH3 = %+v, %v: want D2 before d-1", got, err)
+	}
 }

@@ -83,6 +83,9 @@ func (a appts) GetForUpdate(ctx context.Context, id string) (*dockappointment.Do
 
 func (a appts) LockDoor(context.Context, shared.DoorCode) error { return nil }
 
+// TryLock always succeeds: the store lock already serialises every unit of work.
+func (a appts) TryLock(context.Context, string) (bool, error) { return true, nil }
+
 func (a appts) ListActiveOnDoor(ctx context.Context, door shared.DoorCode) (out []*dockappointment.DockAppointment, err error) {
 	a.s.locked(ctx, func() {
 		out, err = a.collect(func(r dockappointment.Snapshot) bool { return r.State.Active() && r.DoorCode == string(door) })
@@ -148,6 +151,18 @@ func (a appts) ListBookedEndedBy(ctx context.Context, t time.Time, limit int) (i
 	a.s.locked(ctx, func() {
 		for _, r := range sortedPage(a.all(), nil, 1<<30) {
 			if r.State == dockappointment.Booked && !r.WindowEnd.After(t) && len(ids) < limit {
+				ids = append(ids, r.ID)
+			}
+		}
+	})
+	return ids, nil
+}
+
+func (a appts) ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) (ids []string, err error) {
+	a.s.locked(ctx, func() {
+		for _, r := range sortedPage(a.all(), nil, 1<<30) {
+			_, known := a.s.st.doors[r.DoorCode]
+			if r.State == dockappointment.Booked && !r.WindowStart.Before(t) && !r.DoorOverride && !known && len(ids) < limit {
 				ids = append(ids, r.ID)
 			}
 		}

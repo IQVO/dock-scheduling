@@ -10,6 +10,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/repository"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
+	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
 // runAppointments: save/get round trip, optimistic version, not-found and the
@@ -137,6 +138,53 @@ func runActiveByAsnAndDoor(t *testing.T, f Factory) {
 	}
 }
 
+// seedDockedEarly saves appointment 7, whose trailer docked early at D9 (a
+// door unknown to the copy): the yard's door wins, it is never listed retired.
+func seedDockedEarly(t *testing.T, e Env) {
+	t.Helper()
+	docked := book(t, 7, "D3", 2, "ASN-E")
+	if _, err := docked.ReassignDoor("D9", base); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, e, docked, 0)
+}
+
+// runRetiredDoors: the BOOKED appointments from t on whose door has no row in
+// the door copy, by window start; a cancellation with DOOR_RETIRED is stored.
+func runRetiredDoors(t *testing.T, f Factory) {
+	ctx := context.Background()
+	e := f(t)
+	seedActive(t, e) // D1: appt 6 [8,9) and appt 3 [9,10) BOOKED, appt 1 cancelled; D2: appt 4 [8,9)
+	if err := e.Doors.UpsertDoor(ctx, "D2", "zone-pending", shared.FlowBoth, ""); err != nil {
+		t.Fatal(err) // a row whose zone has not arrived is not retired
+	}
+	seedDockedEarly(t, e)
+	got, err := e.Appointments.ListBookedOnRetiredDoors(ctx, base, 10)
+	if err != nil || len(got) != 2 || got[0] != apptID(6) || got[1] != apptID(3) {
+		t.Fatalf("ListBookedOnRetiredDoors = %v, %v", got, err)
+	}
+	if got, _ = e.Appointments.ListBookedOnRetiredDoors(ctx, base.Add(time.Hour), 10); len(got) != 1 || got[0] != apptID(3) {
+		t.Fatalf("ListBookedOnRetiredDoors(from 9:00) = %v: a window that started is not listed", got)
+	}
+	if got, _ = e.Appointments.ListBookedOnRetiredDoors(ctx, base, 1); len(got) != 1 {
+		t.Fatalf("ListBookedOnRetiredDoors(limit) = %v", got)
+	}
+	a, err := e.Appointments.Get(ctx, apptID(6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Cancel(dockappointment.DoorRetired, base); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(t, e, a, 1)
+	if again, err := e.Appointments.Get(ctx, apptID(6)); err != nil || again.CancellationReason() != dockappointment.DoorRetired {
+		t.Fatalf("cancelled DOOR_RETIRED = %+v, %v", again, err)
+	}
+	if got, _ = e.Appointments.ListBookedOnRetiredDoors(ctx, base, 10); len(got) != 1 || got[0] != apptID(3) {
+		t.Fatalf("ListBookedOnRetiredDoors after the cancel = %v", got)
+	}
+}
+
 func runEndedAndLock(t *testing.T, f Factory) {
 	ctx := context.Background()
 	e := f(t)
@@ -153,6 +201,9 @@ func runEndedAndLock(t *testing.T, f Factory) {
 	}
 	if err := e.Appointments.LockDoor(ctx, "D1"); err != nil {
 		t.Fatalf("LockDoor: %v", err)
+	}
+	if free, err := e.Appointments.TryLock(ctx, apptID(6)); err != nil || !free {
+		t.Fatalf("TryLock of a row no one holds = %v, %v", free, err)
 	}
 }
 

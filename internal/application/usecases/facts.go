@@ -42,14 +42,14 @@ func (s *Service) ConsumeZoneRegistered(ctx context.Context, eventID, zoneID, si
 }
 
 // ConsumeSlotRegistered keeps the doors copy: a Dock slot is upserted, any
-// other role removes the row (a slot can be re-registered with another role).
+// other role retires the door (a slot can be re-registered with another role).
 // gln is facility-layout's optional GS1 GLN of the slot ("" = none); one that
 // is not a valid GLN is dropped, never an error: an optional attribute must not
 // make a door unbookable or dead-letter a registration (ADR 0013).
 func (s *Service) ConsumeSlotRegistered(ctx context.Context, eventID, code, zoneID, role, dockFlow, gln string) error {
 	return s.consume(ctx, eventID, func(ctx context.Context) error {
 		if role != "Dock" {
-			return s.d.Doors.RemoveDoor(ctx, code)
+			return s.retireDoor(ctx, code)
 		}
 		flow, err := shared.ParseDockFlow(dockFlow)
 		if err != nil {
@@ -62,11 +62,12 @@ func (s *Service) ConsumeSlotRegistered(ctx context.Context, eventID, code, zone
 	})
 }
 
-// ConsumeSlotDecommissioned deletes the door: it blocks NEW bookings, existing
-// appointments are untouched (D-7).
+// ConsumeSlotDecommissioned retires the door: it blocks new bookings, and each
+// future BOOKED appointment on it moves to a free compatible door of the site
+// or is cancelled with DOOR_RETIRED (ADR 0017).
 func (s *Service) ConsumeSlotDecommissioned(ctx context.Context, eventID, code string) error {
 	return s.consume(ctx, eventID, func(ctx context.Context) error {
-		return s.d.Doors.RemoveDoor(ctx, code)
+		return s.retireDoor(ctx, code)
 	})
 }
 

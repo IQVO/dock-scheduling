@@ -250,7 +250,7 @@ func TestCancelAppointment(t *testing.T) {
 	h.ok("book_appointment", bookArgs("k-1", nil), &booked)
 	id := booked.Appointment.AppointmentID
 
-	for _, reason := range []string{"TURNED_AWAY", "ASN_CANCELLED", "whatever", ""} {
+	for _, reason := range []string{"TURNED_AWAY", "ASN_CANCELLED", "DOOR_RETIRED", "whatever", ""} {
 		msg := h.fail("cancel_appointment", map[string]any{"appointmentId": id, "reason": reason, "idempotencyKey": "k-r-" + reason})
 		if !strings.HasPrefix(msg, "invalid-reason: ") {
 			t.Fatalf("reason %q: message = %q", reason, msg)

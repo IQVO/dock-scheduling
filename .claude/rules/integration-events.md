@@ -118,6 +118,10 @@ fields).
 | `com.warehouse.wms.inbound-receiving.asn.ASNCancelled` | `warehouse.inbound-receiving.events` | inbound-receiving |
 | `com.warehouse.wes.process-path-management.cptschedule.CPTScheduleChanged` | `warehouse.process-path-management.events` | process-path-management |
 
+A retirement (`LocationSlotDecommissioned`, or `LocationSlotRegistered` with a role other than `Dock`) publishes
+`DockAppointmentRescheduled` or `DockAppointmentCancelled` (reason `DOOR_RETIRED`) for each future appointment of the
+door (ADR 0017).
+
 ## Consumer group id
 
 Every consumer's group id comes from the environment, never a hardcoded

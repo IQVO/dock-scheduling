@@ -46,7 +46,7 @@ terms the design model uses but does not list in `ul`.
 | **Arrival tolerance** | The site's allowed deviation around the window start, used for `ArrivalStatus` and for the ETA risk test. | `arrival_tolerance_minutes` |
 | **No-show grace** | The time after `window_end` before the sweep marks a `BOOKED` appointment `NO_SHOW`. | `no_show_grace_minutes` |
 | **MaxWindow** | The longest window, 4 hours (`ErrInvalidWindow`); a site may lower it, never raise it. | `dockappointment.HardMaxWindow`, `dockappointment.Rules` |
-| **Cancellation reason** | `CARRIER_REQUEST`, `SITE_REQUEST`, `ASN_CANCELLED`, `TURNED_AWAY`. | `dockappointment.Reason` |
+| **Cancellation reason** | `CARRIER_REQUEST`, `SITE_REQUEST`, `ASN_CANCELLED`, `TURNED_AWAY`, `DOOR_RETIRED` (ADR 0017). | `dockappointment.Reason` |
 | **At-risk cause** | `LATE_ETA` or `DOOR_REASSIGNED_OVERLAP`. | `dockappointment.AtRiskCause` |
 | **Provenance** | Where an appointment came from; the design model names `legacy-import`, which is historical: nothing sets it since the legacy importer was removed (ADR 0011). | `dockappointment.Provenance` (`native` or `legacy-import`) |
 

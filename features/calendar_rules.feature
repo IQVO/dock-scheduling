@@ -1,4 +1,4 @@
-# calendar_rules.feature - DockCalendar (aggregate canvas "DockCalendar", ADR 0002 A2/A3/A7/A8, D-1/D-3/D-7/D-8) and the local copies
+# calendar_rules.feature - DockCalendar (aggregate canvas "DockCalendar", ADR 0002 A2/A3/A7/A8, D-1/D-3/D-7/D-8, ADR 0017) and the local copies
 # the calendar and the bookings read: operating hours as a replaced-whole set in the row's time zone, closures that are half-open and
 # only blocked by ACTIVE appointments, settings with documented bounds, the facility-layout and CPT feeds, and the availability read
 # model after each lifecycle event. door_calendar.feature pins the headline rules; these pin the boundaries behind them.
@@ -240,17 +240,27 @@ Feature: The calendar, its settings and the copies it reads obey their documente
 
   # --- the copies fed by the sibling contexts ---------------------------------------------------------------------------------
 
-  Scenario: A decommissioned door blocks new bookings and leaves its existing appointment untouched (D-7)
+  Scenario: A decommissioned door blocks new bookings and its future appointment moves to a free door of the site (ADR 0017)
     Given appointment "first" is booked INBOUND on door D-IN from 08:00 to 10:00 for ASN-1
     When facility-layout decommissions slot D-IN
     And an INBOUND booking is requested on door D-IN from 11:00 to 12:00 for ASN-2
     Then the response is the problem unknown-door with status 422
     And appointment "first" is BOOKED
+    And appointment "first" is on door D-BOTH
     When the yard reports visit "visit-1" checked in for appointment "first" at 08:05
     And the yard reports the door release of appointment "first" at 09:30
     Then appointment "first" is COMPLETED
     When a GET request is sent to "/doors/D-IN/availability?from=@08:00&to=@12:00"
     Then the response is the problem door-not-found with status 404
+
+  Scenario: A decommissioned door cancels its future appointment when no other door of the site takes the window (ADR 0017)
+    Given appointment "busy" is booked INBOUND on door D-BOTH from 08:00 to 10:00 for ASN-2
+    And appointment "first" is booked INBOUND on door D-IN from 08:00 to 10:00 for ASN-1
+    When facility-layout decommissions slot D-IN
+    Then appointment "first" is CANCELLED
+    And appointment "first" was cancelled for reason DOOR_RETIRED
+    And appointment "first" is on door D-IN
+    And appointment "busy" is BOOKED
 
   Scenario: A slot registered before its zone is held pending and bookable only once the zone arrives (A2)
     Given facility-layout registers slot D-LATE in zone zone-late with role Dock and dock flow Both

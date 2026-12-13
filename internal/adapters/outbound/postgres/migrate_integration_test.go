@@ -25,7 +25,7 @@ var allTables = []string{
 }
 
 // latestMigration is the version of the newest migration pair in migrations/.
-const latestMigration = 6
+const latestMigration = 7
 
 func connect(t *testing.T, url string) (*pgx.Conn, context.Context) {
 	t.Helper()

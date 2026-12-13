@@ -106,7 +106,7 @@ func registerAppointmentAssertions(sc *godog.ScenarioContext, w *world) {
 	for _, cause := range []string{"LATE_ETA", "DOOR_REASSIGNED_OVERLAP"} {
 		field(`^appointment "([^"]+)" is at risk because `+cause+`$`, "atRiskCause", cause)
 	}
-	for _, reason := range []string{"CARRIER_REQUEST", "SITE_REQUEST", "ASN_CANCELLED", "TURNED_AWAY"} {
+	for _, reason := range []string{"CARRIER_REQUEST", "SITE_REQUEST", "ASN_CANCELLED", "TURNED_AWAY", "DOOR_RETIRED"} {
 		field(`^appointment "([^"]+)" was cancelled for reason `+reason+`$`, "cancellationReason", reason)
 	}
 	sc.Step(`^appointment "([^"]+)" is on door (\S+)$`, func(alias, door string) error { return w.wantField(alias, "doorCode", door) })

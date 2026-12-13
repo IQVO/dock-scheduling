@@ -228,7 +228,8 @@ concurrent booking.
 
 None of the design model's policies reacts to the calendar. A change of operating hours that would
 strand an active appointment is refused (`ErrHoursConflictWithAppointments`, D-8), and a
-decommissioned door only blocks new bookings: existing appointments are left untouched (D-7).
+decommissioned door blocks new bookings, and each future `BOOKED` appointment on it (no trailer docked) moves to
+another door of the site through the reschedule rules, else is cancelled with `DOOR_RETIRED` (ADR 0017, amends D-7).
 
 ### 6. Handled Commands
 

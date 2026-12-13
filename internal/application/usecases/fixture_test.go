@@ -56,14 +56,20 @@ type env struct {
 	evSeq   int
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, func(*usecases.Deps) {}) }
+
+// newEnvWith is newEnv with the service's ports adjusted (a failing or
+// scripted double around the memory store).
+func newEnvWith(t *testing.T, adjust func(*usecases.Deps)) *env {
 	t.Helper()
 	s := memory.NewStore()
 	e := &env{t: t, store: s, metrics: &memory.Metrics{}, clock: &fakeClock{now: t0}, ids: &fakeIDs{}}
-	e.svc = usecases.New(usecases.Deps{
+	deps := usecases.Deps{
 		Appointments: s.Appointments(), Calendars: s.Calendars(), Carriers: s.Carriers(), Doors: s.Doors(), Asns: s.Asns(), Cutoffs: s.Cutoffs(), Plans: s.Plans(), PlanIDs: e.ids,
 		Processed: s, Events: s, Metrics: e.metrics, IDs: e.ids, Clock: e.clock, UoW: s,
-	})
+	}
+	adjust(&deps)
+	e.svc = usecases.New(deps)
 	ctx := context.Background()
 	must(t, s.Doors().UpsertZone(ctx, "zone-dock", "WH1"))
 	must(t, s.Doors().UpsertZone(ctx, "zone-dock2", "WH2"))

@@ -37,6 +37,9 @@ type AppointmentRepo interface {
 	Get(ctx context.Context, id string) (*dockappointment.DockAppointment, error)
 	// GetForUpdate is Get with a row lock held until the unit of work ends.
 	GetForUpdate(ctx context.Context, id string) (*dockappointment.DockAppointment, error)
+	// TryLock row-locks the appointment for the rest of the unit of work unless
+	// another transaction holds it; it never waits. false = busy or unknown.
+	TryLock(ctx context.Context, id string) (bool, error)
 	// LockDoor takes the per-door advisory lock for the rest of the unit of work.
 	LockDoor(ctx context.Context, door shared.DoorCode) error
 	// ListActiveOnDoor returns the BOOKED and CHECKED_IN appointments of a door.
@@ -51,6 +54,11 @@ type AppointmentRepo interface {
 	ActiveByASN(ctx context.Context, asn string) ([]*dockappointment.DockAppointment, error)
 	// ListBookedEndedBy returns the ids of BOOKED appointments whose window ended at or before t.
 	ListBookedEndedBy(ctx context.Context, t time.Time, limit int) ([]string, error)
+	// ListBookedOnRetiredDoors returns, by window start, at most limit ids of
+	// the BOOKED appointments whose window starts at or after t on a door the
+	// local door copy no longer holds (decommissioned or re-registered with
+	// another role), except those whose door a trailer docked at (door override).
+	ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) ([]string, error)
 	// ListPage returns at most limit appointments matching the filter ordered
 	// by (window start, id), strictly after `after` (nil = first page).
 	ListPage(ctx context.Context, f repository.AppointmentFilter, after *repository.AppointmentAfter, limit int) ([]*dockappointment.DockAppointment, error)

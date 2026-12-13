@@ -51,7 +51,7 @@ var (
 	// ErrNoShowTooEarly is returned when the no-show grace has not elapsed.
 	ErrNoShowTooEarly = errors.New("window end plus no-show grace has not passed")
 	// ErrInvalidReason is returned for a cancellation reason outside the closed set.
-	ErrInvalidReason = errors.New("cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED or TURNED_AWAY")
+	ErrInvalidReason = errors.New("cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY or DOOR_RETIRED")
 	// ErrInvalidEta is returned for a zero ETA or a too long source label.
 	ErrInvalidEta = errors.New("eta must be set and its source at most 64 characters")
 	// ErrInvalidState is returned when a persisted state is not a known one.
@@ -123,12 +123,15 @@ const (
 	SiteRequest    Reason = "SITE_REQUEST"
 	AsnCancelled   Reason = "ASN_CANCELLED"
 	TurnedAway     Reason = "TURNED_AWAY"
+	// DoorRetired is set by the service only: the door left the site's dock
+	// doors and no other door of the site could take the window (ADR 0017).
+	DoorRetired Reason = "DOOR_RETIRED"
 )
 
 // ParseReason validates a cancellation reason.
 func ParseReason(value string) (Reason, error) {
 	switch Reason(value) {
-	case CarrierRequest, SiteRequest, AsnCancelled, TurnedAway:
+	case CarrierRequest, SiteRequest, AsnCancelled, TurnedAway, DoorRetired:
 		return Reason(value), nil
 	}
 	return "", ErrInvalidReason

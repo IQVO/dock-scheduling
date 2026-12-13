@@ -41,7 +41,7 @@ func (s *DoorStore) Door(ctx context.Context, code shared.DoorCode) (*dockappoin
 // SiteDoors implements ports.DoorView.
 func (s *DoorStore) SiteDoors(ctx context.Context, site shared.SiteID) ([]*dockappointment.Door, error) {
 	rows, err := queryFor(ctx, s.pool).Query(ctx, `
-		SELECT d.door_code, d.dock_flow, COALESCE(d.gln, '') FROM doors d JOIN zones z ON z.zone_id = d.zone_id WHERE z.site_code = $1 ORDER BY d.door_code`, string(site))
+		SELECT d.door_code, d.dock_flow, COALESCE(d.gln, '') FROM doors d JOIN zones z ON z.zone_id = d.zone_id WHERE z.site_code = $1 ORDER BY d.door_code COLLATE "C"`, string(site))
 	if err != nil {
 		return nil, fmt.Errorf("list the doors of site %s: %w", site, err)
 	}
