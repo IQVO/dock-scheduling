@@ -23,8 +23,9 @@
 // retried on the SAME message with capped exponential backoff, forever: every
 // effect is idempotent under the claimed event id, and dropping a transiently
 // unhandleable fact would silently lose it. A topic that does not exist yet is
-// kafka-go's internal retry, surfaced through the reader's ErrorLogger: retry
-// logs, never a crash.
+// WAITED for before the group join (topic_wait.go, ADR 0018): kafka-go would
+// join against the missing topic, get no partitions and never rebalance when it
+// appears. The wait is logged, never a crash.
 package kafka
 
 import (
@@ -66,16 +67,22 @@ type Transport struct {
 }
 
 // NewTransport is the kafka-go Transport over brokers. Constructing readers
-// and writers never dials: the connection is opened by the first FetchMessage
-// inside the consumer's own goroutine, so an unreachable broker never blocks
-// process startup.
+// and writers never dials: the reader is a lazyReader whose first FetchMessage,
+// inside the consumer's own goroutine, waits for the consumed topic to exist
+// and only then builds the kafka-go reader (and so joins the group; ADR 0018),
+// so an unreachable broker never blocks process startup.
 func NewTransport(brokers []string, logger *slog.Logger) Transport {
 	logger = defaultLogger(logger)
 	return Transport{
 		Readers: func(topic, groupID string) Reader {
-			cfg := readerConfig(brokers, topic, groupID)
-			cfg.ErrorLogger = readerErrorLogger(logger, topic)
-			return kafkago.NewReader(cfg)
+			return &lazyReader{
+				wait: newTopicWait(brokers, topic, logger),
+				build: func() Reader {
+					cfg := readerConfig(brokers, topic, groupID)
+					cfg.ErrorLogger = readerErrorLogger(logger, topic)
+					return kafkago.NewReader(cfg)
+				},
+			}
 		},
 		DeadLetters: func(topic string) DeadLetterWriter { return newDLQWriter(brokers, topic) },
 		Logger:      logger,
