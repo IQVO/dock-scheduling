@@ -51,6 +51,11 @@ type AppointmentRepo interface {
 	ActiveByASN(ctx context.Context, asn string) ([]*dockappointment.DockAppointment, error)
 	// ListBookedEndedBy returns the ids of BOOKED appointments whose window ended at or before t.
 	ListBookedEndedBy(ctx context.Context, t time.Time, limit int) ([]string, error)
+	// ListBookedOnRetiredDoors returns, by window start, at most limit ids of
+	// the BOOKED appointments whose window starts at or after t on a door the
+	// local door copy no longer holds (decommissioned or re-registered with
+	// another role).
+	ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) ([]string, error)
 	// ListPage returns at most limit appointments matching the filter ordered
 	// by (window start, id), strictly after `after` (nil = first page).
 	ListPage(ctx context.Context, f repository.AppointmentFilter, after *repository.AppointmentAfter, limit int) ([]*dockappointment.DockAppointment, error)

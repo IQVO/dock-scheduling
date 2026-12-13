@@ -155,6 +155,18 @@ func (a appts) ListBookedEndedBy(ctx context.Context, t time.Time, limit int) (i
 	return ids, nil
 }
 
+func (a appts) ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) (ids []string, err error) {
+	a.s.locked(ctx, func() {
+		for _, r := range sortedPage(a.all(), nil, 1<<30) {
+			_, known := a.s.st.doors[r.DoorCode]
+			if r.State == dockappointment.Booked && !r.WindowStart.Before(t) && !known && len(ids) < limit {
+				ids = append(ids, r.ID)
+			}
+		}
+	})
+	return ids, nil
+}
+
 func (a appts) ListPage(ctx context.Context, f repository.AppointmentFilter, after *repository.AppointmentAfter, limit int) (out []*dockappointment.DockAppointment, err error) {
 	a.s.locked(ctx, func() {
 		var rows []dockappointment.Snapshot

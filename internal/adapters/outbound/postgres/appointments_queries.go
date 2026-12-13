@@ -87,10 +87,15 @@ func (r *AppointmentRepo) ActiveByASN(ctx context.Context, asn string) ([]*docka
 
 // ListBookedEndedBy implements ports.AppointmentRepo.
 func (r *AppointmentRepo) ListBookedEndedBy(ctx context.Context, t time.Time, limit int) ([]string, error) {
-	rows, err := queryFor(ctx, r.pool).Query(ctx, `
+	return r.ids(ctx, "query ended bookings", `
 		SELECT appointment_id FROM dock_appointments WHERE state = 'BOOKED' AND window_end <= $1`+startOrder+` LIMIT $2`, t.UTC(), limit)
+}
+
+// ids runs a query that selects appointment ids.
+func (r *AppointmentRepo) ids(ctx context.Context, what, sql string, args ...any) ([]string, error) {
+	rows, err := queryFor(ctx, r.pool).Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query ended bookings: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	defer rows.Close()
 	var ids []string
@@ -102,6 +107,13 @@ func (r *AppointmentRepo) ListBookedEndedBy(ctx context.Context, t time.Time, li
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// ListBookedOnRetiredDoors implements ports.AppointmentRepo.
+func (r *AppointmentRepo) ListBookedOnRetiredDoors(ctx context.Context, t time.Time, limit int) ([]string, error) {
+	return r.ids(ctx, "query bookings on retired doors", `
+		SELECT appointment_id FROM dock_appointments a WHERE state = 'BOOKED' AND window_start >= $1
+		AND NOT EXISTS (SELECT 1 FROM doors d WHERE d.door_code = a.door_code)`+startOrder+` LIMIT $2`, t.UTC(), limit)
 }
 
 // ListPage implements ports.AppointmentRepo: keyset pagination ordered by

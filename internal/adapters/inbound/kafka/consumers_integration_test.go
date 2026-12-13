@@ -200,7 +200,8 @@ func TestTheClaimRollsBackWithTheEffect_OnRealPostgres(t *testing.T) {
 
 // TestFacilityConsumer_X5_PendingUntilTheZoneArrives: a dock slot before its
 // zone cannot be booked; the zone makes it bookable; a decommission blocks new
-// bookings without touching the existing one; a poison payload is dead-lettered.
+// bookings and cancels the future appointment no other door can take; a poison
+// payload is dead-lettered.
 func TestFacilityConsumer_X5_PendingUntilTheZoneArrives(t *testing.T) {
 	w := newITWorld(t)
 	topic, dlq := w.topics(FacilityTopic)
@@ -233,8 +234,8 @@ func TestFacilityConsumer_X5_PendingUntilTheZoneArrives(t *testing.T) {
 		poison, fixture(t, "facility_LocationSlotDecommissioned"))
 	w.committedPast(group, topic, 7)
 
-	if s := w.appt(fixtureAppointment); s.State != "BOOKED" {
-		t.Fatalf("appointment = %+v, want it untouched by the decommission (D-7)", s)
+	if s := w.appt(fixtureAppointment); s.State != "CANCELLED" || s.Reason != "DOOR_RETIRED" {
+		t.Fatalf("appointment = %+v, want it cancelled DOOR_RETIRED: the site has no other door (ADR 0017)", s)
 	}
 	w.ids.ids = []string{"appt-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"}
 	if _, err := w.svc.BookAppointment(w.ctx, inboundBooking(fixtureDoor)); !errors.Is(err, dockappointment.ErrUnknownDoor) {
