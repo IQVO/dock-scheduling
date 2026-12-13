@@ -57,6 +57,15 @@ func (s *Service) retireDoor(ctx context.Context, code string) error {
 		if !rehomeable(a, now) {
 			continue
 		}
+		// Never wait on a row while holding door locks: a writer holding the row
+		// may want one of them. A busy row is left for RunRetiredDoorPass.
+		free, err := s.d.Appointments.TryLock(ctx, a.ID().String())
+		if err != nil {
+			return err
+		}
+		if !free {
+			continue
+		}
 		if _, err := s.rehome(ctx, a.ID().String(), now); err != nil {
 			return err
 		}

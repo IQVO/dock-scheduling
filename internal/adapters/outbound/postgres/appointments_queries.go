@@ -27,6 +27,18 @@ func (r *AppointmentRepo) LockDoor(ctx context.Context, door shared.DoorCode) er
 	return nil
 }
 
+// TryLock implements ports.AppointmentRepo: FOR UPDATE SKIP LOCKED, so a row
+// another transaction holds answers false at once instead of waiting.
+func (r *AppointmentRepo) TryLock(ctx context.Context, id string) (bool, error) {
+	rows, err := queryFor(ctx, r.pool).Query(ctx, `SELECT 1 FROM dock_appointments WHERE appointment_id = $1 FOR UPDATE SKIP LOCKED`, id)
+	if err != nil {
+		return false, fmt.Errorf("try-lock appointment %s: %w", id, err)
+	}
+	defer rows.Close()
+	got := rows.Next()
+	return got, rows.Err()
+}
+
 // ListActiveOnDoor implements ports.AppointmentRepo.
 func (r *AppointmentRepo) ListActiveOnDoor(ctx context.Context, door shared.DoorCode) ([]*dockappointment.DockAppointment, error) {
 	return r.collect(ctx, `SELECT `+appointmentColumns+` FROM dock_appointments WHERE door_code = $1 AND `+activeStates+startOrder, string(door))

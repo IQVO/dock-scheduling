@@ -12,6 +12,7 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/application/views"
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -288,5 +289,60 @@ func TestTheSweepReturnsARetiredDoorPassFailureWithTheNoShowResult(t *testing.T)
 	res, err := e.svc.RunNoShowSweep(ctx)
 	if !errors.Is(err, errInfra) || res.Count != 1 || res.AppointmentIDs[0] != id {
 		t.Fatalf("sweep = %+v, %v: want the no-show result and the pass error", res, err)
+	}
+}
+
+func TestTheSweepLeavesAListedAppointmentWhoseTrailerDockedSinceTheListing(t *testing.T) {
+	la := &listedAppointments{}
+	e := newEnvWith(t, func(d *usecases.Deps) { la.AppointmentRepo = d.Appointments; d.Appointments = la })
+	ctx := context.Background()
+	id := e.book(inboundCmd("D-IN", at10, at12, "ASN-1"))
+	e.clock.now = at8
+	must(t, e.svc.ConsumeTrailerDocked(ctx, e.eventID(), "", id, "D-YARD9", at8)) // a door the copy does not hold
+	before, events := e.view(id), len(e.eventNames())
+	la.ids = []string{id} // listed before the dock fact committed
+	_, err := e.svc.RunRetiredDoorPass(ctx)
+	must(t, err)
+	if v := e.view(id); v.DoorCode != "D-YARD9" || v.Version != before.Version || len(e.eventNames()) != events {
+		t.Fatalf("appointment = %+v: the trailer is physically at D-YARD9", v)
+	}
+}
+
+// lockCounter counts the site and door locks a use case takes.
+type lockCounter struct {
+	ports.AppointmentRepo
+	doorLocks int
+}
+
+func (l *lockCounter) LockDoor(ctx context.Context, door shared.DoorCode) error {
+	l.doorLocks++
+	return l.AppointmentRepo.LockDoor(ctx, door)
+}
+
+type calendarLockCounter struct {
+	ports.CalendarRepo
+	locks int
+}
+
+func (c *calendarLockCounter) GetForUpdate(ctx context.Context, site shared.SiteID) (*dockcalendar.DockCalendar, error) {
+	c.locks++
+	return c.CalendarRepo.GetForUpdate(ctx, site)
+}
+
+func TestRemovingASlotThatIsNoBookableDoorTakesNoLock(t *testing.T) {
+	lc, cc := &lockCounter{}, &calendarLockCounter{}
+	e := newEnvWith(t, func(d *usecases.Deps) {
+		lc.AppointmentRepo, cc.CalendarRepo = d.Appointments, d.Calendars
+		d.Appointments, d.Calendars = lc, cc
+	})
+	ctx := context.Background()
+	must(t, e.svc.ConsumeSlotRegistered(ctx, e.eventID(), "S-01-01", "zone-dock", "Storage", "", ""))
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, e.eventID(), "S-01-02"))
+	if lc.doorLocks != 0 || cc.locks != 0 {
+		t.Fatalf("door locks %d, calendar locks %d: a slot that is no door must only be removed", lc.doorLocks, cc.locks)
+	}
+	must(t, e.svc.ConsumeSlotDecommissioned(ctx, e.eventID(), "D-IN"))
+	if lc.doorLocks == 0 || cc.locks == 0 {
+		t.Fatalf("door locks %d, calendar locks %d: a bookable door is retired under both locks", lc.doorLocks, cc.locks)
 	}
 }

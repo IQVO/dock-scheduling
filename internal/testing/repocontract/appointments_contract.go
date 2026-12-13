@@ -202,6 +202,9 @@ func runEndedAndLock(t *testing.T, f Factory) {
 	if err := e.Appointments.LockDoor(ctx, "D1"); err != nil {
 		t.Fatalf("LockDoor: %v", err)
 	}
+	if free, err := e.Appointments.TryLock(ctx, apptID(6)); err != nil || !free {
+		t.Fatalf("TryLock of a row no one holds = %v, %v", free, err)
+	}
 }
 
 // runDoorOverride: an appointment whose door was set by a physical fact is exempt from the overlap backstop.

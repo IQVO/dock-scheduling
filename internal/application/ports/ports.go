@@ -37,6 +37,9 @@ type AppointmentRepo interface {
 	Get(ctx context.Context, id string) (*dockappointment.DockAppointment, error)
 	// GetForUpdate is Get with a row lock held until the unit of work ends.
 	GetForUpdate(ctx context.Context, id string) (*dockappointment.DockAppointment, error)
+	// TryLock row-locks the appointment for the rest of the unit of work unless
+	// another transaction holds it; it never waits. false = busy or unknown.
+	TryLock(ctx context.Context, id string) (bool, error)
 	// LockDoor takes the per-door advisory lock for the rest of the unit of work.
 	LockDoor(ctx context.Context, door shared.DoorCode) error
 	// ListActiveOnDoor returns the BOOKED and CHECKED_IN appointments of a door.

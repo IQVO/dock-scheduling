@@ -83,6 +83,9 @@ func (a appts) GetForUpdate(ctx context.Context, id string) (*dockappointment.Do
 
 func (a appts) LockDoor(context.Context, shared.DoorCode) error { return nil }
 
+// TryLock always succeeds: the store lock already serialises every unit of work.
+func (a appts) TryLock(context.Context, string) (bool, error) { return true, nil }
+
 func (a appts) ListActiveOnDoor(ctx context.Context, door shared.DoorCode) (out []*dockappointment.DockAppointment, err error) {
 	a.s.locked(ctx, func() {
 		out, err = a.collect(func(r dockappointment.Snapshot) bool { return r.State.Active() && r.DoorCode == string(door) })
