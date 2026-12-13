@@ -802,6 +802,9 @@ paths:
         Marks every `BOOKED` appointment whose `windowEnd` plus the site's no-show grace has passed as `NO_SHOW`, each in its
         own transaction, and answers the ids it marked. Naturally idempotent (a second run marks nothing new); driven by a
         CronJob. Requires an `Idempotency-Key` like every POST. Publishes `DockAppointmentNoShow` per appointment.
+        The same run then rehomes, at most 100 per run, the future `BOOKED` appointments still on a retired door (ADR 0017:
+        `DockAppointmentRescheduled`, or `DockAppointmentCancelled` with `DOOR_RETIRED`); they are not in the answer. A
+        failure of either pass answers 500 (the CronJob retries); the no-show marks already made stay.
       tags: [Sweeps]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"

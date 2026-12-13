@@ -22,7 +22,9 @@ numbered assumptions). This file is the skimmable summary; when they differ, the
 - **Direction**: `INBOUND` (covers >= 1 ASN) or `OUTBOUND` (a known `cpt_id` or >= 1 `shipment_ref`); the door's
   dockFlow must allow it.
 - **ArrivalStatus**: `EARLY` / `ON_TIME` / `LATE` against `window_start` plus or minus the arrival tolerance.
-- **Door**: a local copy of a facility-layout location slot with role `Dock`; never looked up live.
+- **Door**: a local copy of a facility-layout location slot with role `Dock`; never looked up live. Retiring a door
+  (decommissioned, or re-registered with another role) rehomes its future `BOOKED` appointments to another door of the
+  site, else cancels them with `DOOR_RETIRED`; checked-in, started and trailer-docked ones stay (ADR 0017).
 
 ## Aggregates
 

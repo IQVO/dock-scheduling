@@ -84,7 +84,7 @@ CancelWhenAllAsnsCancelled, LegacyImport (stage A). PickupFromCutoffs is phase 2
   not arrived is held pending and cannot be booked (ErrUnknownDoor) until it does.
 - **A3** A door is bookable when its local copy exists with `role = Dock`; a decommission deletes the row, blocks NEW bookings and
   leaves existing appointments untouched (D-7). Amended by ADR 0017: a future BOOKED appointment of the retired door is
-  moved to another door of the site, else cancelled with DOOR_RETIRED.
+  moved to another door of the site, else cancelled with DOOR_RETIRED; a checked-in, started or trailer-docked one stays.
 - **A4** RescheduleAppointment may change the door and the window (D-4); the same checks as a booking apply to the new door and window,
   ignoring the appointment's own current window. The Rescheduled event carries `previous_door_code` (X1).
 - **A5** ArrivalStatus (X6): EARLY when `arrival < window_start - tolerance`, LATE when `arrival > window_start + tolerance`, else

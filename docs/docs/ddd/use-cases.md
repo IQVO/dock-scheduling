@@ -121,7 +121,7 @@ routes are served by the separate `reports` binary from the analytical database.
 
 - **Actor / trigger:** carrier scheduler; policy `CancelWhenAllAsnsCancelled`
   on `ASNCancelled` (reason `ASN_CANCELLED`); policy `CancelOnVisitRejected` on `VisitRejected`
-  (reason `TURNED_AWAY`). The REST route accepts `CARRIER_REQUEST` and `SITE_REQUEST`, the latter
+  (reason `TURNED_AWAY`); policy `RehomeOnDoorRetired` (reason `DOOR_RETIRED`, see below). The REST route accepts `CARRIER_REQUEST` and `SITE_REQUEST`, the latter
   for the dock planner (decisions D-5, X2).
 - **Inbound adapter:** REST `POST /appointments/{appointmentId}/cancellations`
   with a `CancellationReason`; Kafka consumer of
@@ -244,10 +244,30 @@ routes are served by the separate `reports` binary from the analytical database.
      grace is not over (`ErrNoShowTooEarly`) or that moved on since the listing (`ErrIllegalTransition`) is skipped silently.
   3. Return `{count, appointmentIds, ranAt}`. Any other failure on one appointment does not stop the pass; the first such
      error is returned after the pass (a 5xx the CronJob retries).
+  4. Then run the retired-door pass (`RunRetiredDoorPass`, see `RehomeOnDoorRetired`); its failure is returned with the
+     no-show result (a 5xx), the no-shows already marked stay.
 - **Errors:** none for a normal pass; a store failure is the first error of the pass.
 - **Events emitted:** `DockAppointmentNoShow`, one per appointment.
 - **Idempotency:** `Idempotency-Key`; a rerun marks only what still
   qualifies, so it is idempotent by construction.
+
+## RehomeOnDoorRetired
+
+- **Actor / trigger:** policy on facility-layout `LocationSlotDecommissioned`, or `LocationSlotRegistered` with a role
+  other than `Dock`, for a door in the local copy; the leftovers by the retired-door pass of the no-show sweep (ADR 0017).
+- **Inbound adapter:** Kafka consumer of `warehouse.facility.events`; REST `POST /no-show-sweeps` for the pass.
+- **Preconditions:** the door is bookable in the copy; otherwise the row is only removed.
+- **Main flow:**
+  1. Take the site's calendar lock, then the door lock (the order a closure takes), and remove the door.
+  2. For each `BOOKED` appointment of the door whose window has not started and whose door no trailer docked at (door
+     override), at most 100: try the site's doors in door-code order with `RescheduleAppointment`, same window, every
+     rule but the carrier rule (the service starts the move; a suspension keeps existing bookings). The first door
+     that takes it wins; when none does, cancel it with `DOOR_RETIRED`.
+  3. All in the consumer's transaction with the event id claim. The pass lists the rest (`ListBookedOnRetiredDoors`),
+     one transaction each, re-checked under the calendar and row locks.
+- **Errors:** a refusal of a candidate door tries the next; any other error rolls the whole retirement back (redelivery).
+- **Events emitted:** `DockAppointmentRescheduled` or `DockAppointmentCancelled`, one per appointment.
+- **Idempotency:** CloudEvents id; the pass lists only what still qualifies.
 
 ## DeclareOperatingHours
 
