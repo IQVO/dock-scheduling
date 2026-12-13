@@ -260,8 +260,9 @@ routes are served by the separate `reports` binary from the analytical database.
 - **Main flow:**
   1. Take the site's calendar lock, then the door lock (the order a closure takes), and remove the door.
   2. For each `BOOKED` appointment of the door whose window has not started and whose door no trailer docked at (door
-     override), at most 100: try the site's doors in door-code order with `RescheduleAppointment`, same window, every
-     rule but the carrier rule (the service starts the move; a suspension keeps existing bookings). The first door
+     override), at most 100: take its row without waiting (`TryLock`; a row another writer holds is left for the
+     pass), then try the site's doors in door-code order through the reschedule path (carrier rule aside), same
+     window (the service starts the move; a suspension keeps existing bookings). The first door
      that takes it wins; when none does, cancel it with `DOOR_RETIRED`.
   3. All in the consumer's transaction with the event id claim. The pass lists the rest (`ListBookedOnRetiredDoors`),
      one transaction each, re-checked under the calendar and row locks.

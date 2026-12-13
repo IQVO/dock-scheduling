@@ -16,7 +16,9 @@ door that no longer exists, and nobody downstream was told.
 1. **Retiring a door rehomes its future appointments, in the consumer's unit of work.** A door the copy does not hold
    as bookable (unknown, pending its zone, a non-dock slot) is only removed. Otherwise the use case takes the site's
    calendar lock, then the per-door advisory lock of the retired door (the order a closure takes), removes the door,
-   then, for each BOOKED appointment of the door whose window starts at or after now (by window start):
+   then, for each BOOKED appointment of the door whose window starts at or after now (by window start), it takes the
+   appointment's row without waiting (`TryLock`, `FOR UPDATE SKIP LOCKED`). A row another writer holds is skipped and
+   left for the pass of §3: the retirement never waits on a row while it holds door locks. For a row it got:
    - it tries the doors of the appointment's site in door-code order (bytewise) through the reschedule path with the
      same window: the same rules as any reschedule (dock flow, calendar hours and closures, no overlap under the
      target door's lock) except the carrier rule. The service starts this move, the carrier asked for nothing, and a
@@ -31,7 +33,8 @@ door that no longer exists, and nobody downstream was told.
    trailer docked at (door override: the yard's dock fact set the door, the trailer is physically there) stay on the
    door, and yard-management's door facts (ActualDoorWins, CompleteOnDoorRelease) settle them. Past and terminal
    appointments are never touched. A redelivered event is a no-op (the id claim).
-3. **Bounded pass, healed later.** One retirement rehomes at most 100 appointments. The rest are found by
+3. **Bounded pass, healed later.** One retirement rehomes at most 100 appointments; a row that was busy is not
+   counted and is rehomed by the next pass. The rest are found by
    `RunRetiredDoorPass`: BOOKED appointments from now on, without a door override, whose door has no row in the door
    copy, at most 100 per pass, each in its own unit of work under the site's calendar lock then the row lock, and
    re-checked there (state, window start, door override, door back in the copy). It runs on the no-show sweep trigger
@@ -48,8 +51,16 @@ door that no longer exists, and nobody downstream was told.
 ## Consequences
 
 - A move clears the appointment's ETA and at-risk flag, as every reschedule does (ADR 0002 A6).
-- Two retirements of one site run one after the other on the site's calendar lock, so neither waits on a door the
-  other holds (a Postgres test runs two that need each other's doors at once: both commit first time). Bookings take
-  one door lock only.
+- Lock order. Every other writer takes a row and then a door: a reschedule (REST, MCP, plan apply) takes the row then
+  the target door, a dock fact the row then the docked door. A retirement holds door locks and takes rows without
+  waiting, so it closes no cycle with them; a retirement and the pass both start with the site's calendar lock (as a
+  closure does), and the pass locks one row. Postgres tests run each pair at once (two retirements needing each
+  other's doors; a reschedule on the retiring door; a dock fact at the door the retirement moves to; the pass against
+  a retirement of its candidate door): every transaction commits first time.
+- A busy appointment stays BOOKED on a door gone from the copy until the next sweep run; meanwhile a write of it that
+  needs that door is refused as an unknown door.
+- Rejected: taking the site's calendar lock first in every reschedule, plan apply and dock fact (it serialises every
+  write of a site on one lock and keeps a plan apply's many-row hold); pre-locking the door's rows in id order before
+  any door (it still cycles with a plan apply, which locks rows in plan order, and misses rows booked meanwhile).
 - Rejected: flag only (the carrier still goes to a door that does not exist); cancel always (throws away capacity the
   site still has).
