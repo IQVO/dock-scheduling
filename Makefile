@@ -21,11 +21,11 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job.
+# The per-PR mutation loop — kept in sync with the `mutation-fast` CI job.
 # Thresholds/workers/timeout live in .gremlins.yaml so both use identical
-# settings. Pick your richest, most behaviourally-dense aggregate here —
-# not necessarily the biggest package, the one with the most branching
-# domain logic (see HARNESS.md's mutation-testing section).
+# settings. Every domain package is mutated on every PR, so each stateful
+# aggregate (carrier, dockappointment, dockcalendar, dockplan; MUTATION.md)
+# is measured by its model-based test (see HARNESS.md's mutation-testing section).
 MUTATION_FAST_PKG  := ./internal/domain/carrier ./internal/domain/dockappointment ./internal/domain/dockbriefing ./internal/domain/dockcalendar ./internal/domain/dockplan ./internal/domain/shared ./internal/domain/standards
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
