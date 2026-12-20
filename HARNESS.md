@@ -42,7 +42,7 @@ three regulation categories: **maintainability**, **architecture fitness**,
 | `test` (`make coverage`: `go test -race`, 90% gate on domain + application) | maintainability | computational | PR, push to develop/main | yes | minutes |
 | `bdd` (godog/Gherkin, `features/`) | behaviour | computational | PR, push to develop/main | yes | seconds |
 | `integration` (testcontainers Postgres/Kafka) | behaviour | computational | PR, push to develop/main | yes | minutes |
-| `mutation-fast` (gremlins on the fast domain-package subset; locally `make mutation`) | maintainability | computational | PR, push to develop/main | yes | minutes |
+| `mutation-fast` (gremlins once per package of `MUTATION_FAST_PKG`, every `internal/domain` package; locally `make mutation`) | maintainability | computational | PR, push to develop/main | yes | minutes |
 | `mutation` (gremlins, full `internal/domain`) | maintainability | computational | weekly schedule (+ manual dispatch) | no (opens/closes a `harness:red` issue) | tens of minutes |
 | `drift` (deadcode, `go mod tidy -diff`, coverage-quality) | maintainability | computational | weekly schedule (+ manual dispatch) | no (opens/closes a `harness:red` issue) | minutes |
 | `api-lint` (Spectral on `apis/`) | maintainability | computational | PR, push to develop/main | yes | seconds |
