@@ -121,7 +121,7 @@ routes are served by the separate `reports` binary from the analytical database.
 
 - **Actor / trigger:** carrier scheduler; policy `CancelWhenAllAsnsCancelled`
   on `ASNCancelled` (reason `ASN_CANCELLED`); policy `CancelOnVisitRejected` on `VisitRejected`
-  (reason `TURNED_AWAY`). The REST route accepts `CARRIER_REQUEST` and `SITE_REQUEST`, the latter
+  (reason `TURNED_AWAY`); policy `RehomeOnDoorRetired` (reason `DOOR_RETIRED`, see below). The REST route accepts `CARRIER_REQUEST` and `SITE_REQUEST`, the latter
   for the dock planner (decisions D-5, X2).
 - **Inbound adapter:** REST `POST /appointments/{appointmentId}/cancellations`
   with a `CancellationReason`; Kafka consumer of
@@ -244,10 +244,31 @@ routes are served by the separate `reports` binary from the analytical database.
      grace is not over (`ErrNoShowTooEarly`) or that moved on since the listing (`ErrIllegalTransition`) is skipped silently.
   3. Return `{count, appointmentIds, ranAt}`. Any other failure on one appointment does not stop the pass; the first such
      error is returned after the pass (a 5xx the CronJob retries).
+  4. Then run the retired-door pass (`RunRetiredDoorPass`, see `RehomeOnDoorRetired`); its failure is returned with the
+     no-show result (a 5xx), the no-shows already marked stay.
 - **Errors:** none for a normal pass; a store failure is the first error of the pass.
 - **Events emitted:** `DockAppointmentNoShow`, one per appointment.
 - **Idempotency:** `Idempotency-Key`; a rerun marks only what still
   qualifies, so it is idempotent by construction.
+
+## RehomeOnDoorRetired
+
+- **Actor / trigger:** policy on facility-layout `LocationSlotDecommissioned`, or `LocationSlotRegistered` with a role
+  other than `Dock`, for a door in the local copy; the leftovers by the retired-door pass of the no-show sweep (ADR 0017).
+- **Inbound adapter:** Kafka consumer of `warehouse.facility.events`; REST `POST /no-show-sweeps` for the pass.
+- **Preconditions:** the door is bookable in the copy; otherwise the row is only removed.
+- **Main flow:**
+  1. Take the site's calendar lock, then the door lock (the order a closure takes), and remove the door.
+  2. For each `BOOKED` appointment of the door whose window has not started and whose door no trailer docked at (door
+     override), at most 100: take its row without waiting (`TryLock`; a row another writer holds is left for the
+     pass), then try the site's doors in door-code order through the reschedule path (carrier rule aside), same
+     window (the service starts the move; a suspension keeps existing bookings). The first door
+     that takes it wins; when none does, cancel it with `DOOR_RETIRED`.
+  3. All in the consumer's transaction with the event id claim. The pass lists the rest (`ListBookedOnRetiredDoors`),
+     one transaction each, re-checked under the calendar and row locks.
+- **Errors:** a refusal of a candidate door tries the next; any other error rolls the whole retirement back (redelivery).
+- **Events emitted:** `DockAppointmentRescheduled` or `DockAppointmentCancelled`, one per appointment.
+- **Idempotency:** CloudEvents id; the pass lists only what still qualifies.
 
 ## DeclareOperatingHours
 
@@ -359,3 +380,37 @@ routes are served by the separate `reports` binary from the analytical database.
 - **Main flow:** lock and load the carrier, check `If-Match`, `carrier.Reinstate` (`ErrCarrierNotSuspended`), save and enqueue `CarrierReinstated`.
 - **Events emitted:** `CarrierReinstated`.
 - **Idempotency:** `Idempotency-Key`.
+
+## ProposeReschedulePlan
+
+- **Actor / trigger:** a dock planner or the ops agent when a door loses its capacity (MCP `propose_reschedule_plan`, L2).
+- **Inbound adapter:** MCP only (ADR 0016); no REST route, no A2A skill.
+- **Main flow:** resolve the closed door and window (the command's, or a scheduled closure's), check the door belongs to the site (`ErrUnknownDoor`), load the active appointments of the door that overlap the window, read every door of the site as a lane of free windows (`DockCalendar.Availability` over the active appointments, the closed window counted busy), mark appointments of suspended carriers, run the pure planner (`dockplan.Propose`: earliest slot of the same length, never before the window start or now, within the horizon, door of the right flow, ties to the own door then the lower code) and store the proposal as a `reschedule_plans` row set with an expiry one hour on. Changes no appointment and raises no event.
+- **Errors:** `ErrInvalidPlanRequest`, `ErrInvalidSiteID`, `ErrInvalidDoorCode`, `ErrUnknownDoor`, `ErrUnknownClosure`, `ErrClosureAlreadyLifted`.
+- **Result:** the plan, or status `NO_ACTION` (nothing stored) when no appointment is affected.
+
+## ApplyReschedulePlan
+
+- **Actor / trigger:** the caller after a person approved the plan (MCP `apply_reschedule_plan`, L3).
+- **Inbound adapter:** MCP only, inside `usecases.Idempotency.Do`.
+- **Main flow:** lock the plan row, refuse an applied plan (`ErrPlanAlreadyApplied`) or one at or past its expiry (`ErrPlanExpired`); for each `RESCHEDULE` row in order lock the appointment, skip the row when its version or state is no longer the proposed one, else run `RescheduleAppointment` with that version: a business refusal marks the row `FAILED`, anything else aborts and rolls the apply back. Complete the plan (`APPLIED`, version 2). The context's initiator is stamped on every `DockAppointmentRescheduled` as `initiated_by`.
+- **Errors:** `ErrInvalidPlanID`, `ErrPlanNotFound`, `ErrPlanAlreadyApplied`, `ErrPlanExpired`.
+- **Events emitted:** one `DockAppointmentRescheduled` per row that moved.
+
+## ProposeLateArrivalActions
+
+- **Actor / trigger:** a dock planner or the ops agent, on a site that opted into the late-arrival policy (MCP `propose_late_arrival_actions`, L2).
+- **Inbound adapter:** MCP only (ADR 0016).
+- **Main flow:** read the site's calendar and its policy (`lateArrivalGraceMinutes` 0 = OFF, `noShowAfterMinutes`); with the policy OFF answer `NO_ACTION`. List the site's `BOOKED` appointments whose window started within the last seven days and classify each with the pure `dockplan.Policy.Classify(window start, now)`: `NOT_LATE`, `IN_GRACE` (the window started, the grace has not run out: plan the next valid slot as in `ProposeReschedulePlan`), `WAITING` (no row yet) or `NO_SHOW` (a `MARK_NO_SHOW` row). Store ONE plan of kind `LATE_ARRIVAL` (moves first, then no-shows, then what could not be placed). Changes no appointment and raises no event.
+- **Errors:** `ErrInvalidPlanRequest` (horizon out of range), `ErrInvalidSiteID`.
+- **Result:** the plan, or `NO_ACTION` (policy OFF, or nothing late) with nothing stored.
+
+`ApplyReschedulePlan` runs a `MARK_NO_SHOW` row through `DockAppointment.MarkNoShow` with the policy's instant (window start plus the no-show-after, the grace when 0) in place of window end plus the no-show grace, only while the site's policy still classifies the appointment `NO_SHOW`; otherwise the row is `FAILED`. It raises `DockAppointmentNoShow` with `initiated_by`.
+
+## GetDockBriefing
+
+- **Actor / trigger:** a dock planner or an agent at the start of a shift (MCP `get_dock_briefing`, L1).
+- **Inbound adapter:** MCP only (ADR 0016).
+- **Main flow:** for the site and the day range `[From, To)` (at most 25 hours): list the active appointments of the day (`ListPage`, BOOKED and CHECKED_IN); hand the closed spans of every door of the site (`DockCalendar.Availability`: outside operating hours, inside a closure) and the appointment windows to the pure `dockbriefing.Overbooked`; run `References.Check` over the BOOKED ones against the ASN and cpt local copies (one read each); list the at-risk BOOKED ones through the same listing as `ListAtRisk`; match the suspended carriers of the registry with the SCACs of the BOOKED ones. Changes nothing.
+- **Errors:** `ErrInvalidBriefingQuery`, `ErrInvalidSiteID`.
+- **Result:** exact counts and four lists cut at 50 rows each.

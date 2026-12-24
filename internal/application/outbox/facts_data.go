@@ -8,55 +8,59 @@ import "time"
 // meaning and no door GLN serialises exactly as it did before they existed.
 
 type bookedData struct {
-	AppointmentID           string    `json:"appointment_id"`
-	SiteID                  string    `json:"site_id"`
-	Direction               string    `json:"direction"`
-	DoorCode                string    `json:"door_code"`
-	Carrier                 string    `json:"carrier"`
-	CarrierSCAC             *string   `json:"carrier_scac"`
-	WindowStart             time.Time `json:"window_start"`
-	WindowEnd               time.Time `json:"window_end"`
-	ASNNumbers              []string  `json:"asn_numbers"`
-	CPTID                   *string   `json:"cpt_id"`
-	ShipmentRefs            []string  `json:"shipment_refs"`
-	ExpectedSealNumber      *string   `json:"expected_seal_number"`
-	ArrivalToleranceMinutes int       `json:"arrival_tolerance_minutes"`
-	Provenance              string    `json:"provenance"`
-	Version                 int64     `json:"version"`
+	AppointmentID           string       `json:"appointment_id"`
+	SiteID                  string       `json:"site_id"`
+	Direction               string       `json:"direction"`
+	DoorCode                string       `json:"door_code"`
+	Carrier                 string       `json:"carrier"`
+	CarrierSCAC             *string      `json:"carrier_scac"`
+	WindowStart             time.Time    `json:"window_start"`
+	WindowEnd               time.Time    `json:"window_end"`
+	ASNNumbers              []string     `json:"asn_numbers"`
+	CPTID                   *string      `json:"cpt_id"`
+	ShipmentRefs            []string     `json:"shipment_refs"`
+	ExpectedSealNumber      *string      `json:"expected_seal_number"`
+	ArrivalToleranceMinutes int          `json:"arrival_tolerance_minutes"`
+	Provenance              string       `json:"provenance"`
+	Version                 int64        `json:"version"`
+	InitiatedBy             *InitiatedBy `json:"initiated_by,omitempty"`
 	standardFields
 }
 
 type rescheduledData struct {
-	AppointmentID           string    `json:"appointment_id"`
-	SiteID                  string    `json:"site_id"`
-	DoorCode                string    `json:"door_code"`
-	PreviousDoorCode        string    `json:"previous_door_code"`
-	WindowStart             time.Time `json:"window_start"`
-	WindowEnd               time.Time `json:"window_end"`
-	PreviousWindowStart     time.Time `json:"previous_window_start"`
-	PreviousWindowEnd       time.Time `json:"previous_window_end"`
-	ArrivalToleranceMinutes int       `json:"arrival_tolerance_minutes"`
-	Version                 int64     `json:"version"`
+	AppointmentID           string       `json:"appointment_id"`
+	SiteID                  string       `json:"site_id"`
+	DoorCode                string       `json:"door_code"`
+	PreviousDoorCode        string       `json:"previous_door_code"`
+	WindowStart             time.Time    `json:"window_start"`
+	WindowEnd               time.Time    `json:"window_end"`
+	PreviousWindowStart     time.Time    `json:"previous_window_start"`
+	PreviousWindowEnd       time.Time    `json:"previous_window_end"`
+	ArrivalToleranceMinutes int          `json:"arrival_tolerance_minutes"`
+	Version                 int64        `json:"version"`
+	InitiatedBy             *InitiatedBy `json:"initiated_by,omitempty"`
 	standardFields
 }
 
 type cancelledData struct {
-	AppointmentID string `json:"appointment_id"`
-	SiteID        string `json:"site_id"`
-	DoorCode      string `json:"door_code"`
-	Reason        string `json:"reason"`
-	Version       int64  `json:"version"`
+	AppointmentID string       `json:"appointment_id"`
+	SiteID        string       `json:"site_id"`
+	DoorCode      string       `json:"door_code"`
+	Reason        string       `json:"reason"`
+	Version       int64        `json:"version"`
+	InitiatedBy   *InitiatedBy `json:"initiated_by,omitempty"`
 	standardFields
 }
 
 type noShowData struct {
-	AppointmentID string    `json:"appointment_id"`
-	SiteID        string    `json:"site_id"`
-	DoorCode      string    `json:"door_code"`
-	Direction     string    `json:"direction"`
-	CarrierSCAC   *string   `json:"carrier_scac"`
-	WindowEnd     time.Time `json:"window_end"`
-	Version       int64     `json:"version"`
+	AppointmentID string       `json:"appointment_id"`
+	SiteID        string       `json:"site_id"`
+	DoorCode      string       `json:"door_code"`
+	Direction     string       `json:"direction"`
+	CarrierSCAC   *string      `json:"carrier_scac"`
+	WindowEnd     time.Time    `json:"window_end"`
+	Version       int64        `json:"version"`
+	InitiatedBy   *InitiatedBy `json:"initiated_by,omitempty"`
 	standardFields
 }
 
@@ -92,13 +96,14 @@ type completedData struct {
 // atRiskData has no version: the advisory does not change the aggregate beyond
 // the ETA report that caused it (ADR 0004).
 type atRiskData struct {
-	AppointmentID string     `json:"appointment_id"`
-	SiteID        string     `json:"site_id"`
-	DoorCode      string     `json:"door_code"`
-	EtaAt         *time.Time `json:"eta_at"`
-	WindowStart   time.Time  `json:"window_start"`
-	WindowEnd     time.Time  `json:"window_end"`
-	Cause         string     `json:"cause"`
+	AppointmentID string       `json:"appointment_id"`
+	SiteID        string       `json:"site_id"`
+	DoorCode      string       `json:"door_code"`
+	EtaAt         *time.Time   `json:"eta_at"`
+	WindowStart   time.Time    `json:"window_start"`
+	WindowEnd     time.Time    `json:"window_end"`
+	Cause         string       `json:"cause"`
+	InitiatedBy   *InitiatedBy `json:"initiated_by,omitempty"`
 	standardFields
 }
 

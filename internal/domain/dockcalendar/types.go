@@ -62,23 +62,40 @@ type Settings struct {
 	SlotGranularityMinutes  int
 	ArrivalToleranceMinutes int
 	NoShowGraceMinutes      int
+	// LateArrivalGraceMinutes opts the site into the late-arrival policy of ADR 0016 (YF-33): 0 = OFF (the
+	// default), otherwise the minutes after its window start a late appointment is still proposed the next valid slot.
+	LateArrivalGraceMinutes int
+	// NoShowAfterMinutes is, with the policy on, the minutes after the window start from which a no-show is
+	// proposed; 0 = right after the grace, otherwise at least the grace. Must be 0 while the policy is off.
+	NoShowAfterMinutes int
 }
 
 // DefaultSettings are the defaults of D8: max window 240, granularity 15,
-// arrival tolerance 15, no-show grace 60.
+// arrival tolerance 15, no-show grace 60; the late-arrival policy is OFF.
 func DefaultSettings() Settings {
 	return Settings{MaxWindowMinutes: 240, SlotGranularityMinutes: 15, ArrivalToleranceMinutes: 15, NoShowGraceMinutes: 60}
 }
 
 // Validate returns ErrInvalidSettings unless every setting is in range:
-// max window and granularity 1..240, tolerance 0..240, grace 0..1440.
+// max window and granularity 1..240, tolerance 0..240, no-show grace 0..1440,
+// late-arrival grace 0..1440 (0 = the policy is off) and no-show-after 0..1440
+// that is 0 or at least the late-arrival grace, and 0 while the policy is off.
 func (s Settings) Validate() error {
-	if s.MaxWindowMinutes < 1 || s.MaxWindowMinutes > 240 || s.SlotGranularityMinutes < 1 || s.SlotGranularityMinutes > 240 ||
-		s.ArrivalToleranceMinutes < 0 || s.ArrivalToleranceMinutes > 240 || s.NoShowGraceMinutes < 0 || s.NoShowGraceMinutes > 1440 {
+	if !within(s.MaxWindowMinutes, 1, 240) || !within(s.SlotGranularityMinutes, 1, 240) || !within(s.ArrivalToleranceMinutes, 0, 240) ||
+		!within(s.NoShowGraceMinutes, 0, 1440) || !within(s.LateArrivalGraceMinutes, 0, 1440) || !within(s.NoShowAfterMinutes, 0, 1440) {
+		return ErrInvalidSettings
+	}
+	if s.NoShowAfterMinutes != 0 && s.NoShowAfterMinutes < s.LateArrivalGraceMinutes {
+		return ErrInvalidSettings
+	}
+	if s.LateArrivalGraceMinutes == 0 && s.NoShowAfterMinutes != 0 {
 		return ErrInvalidSettings
 	}
 	return nil
 }
+
+// within reports whether lo <= n <= hi.
+func within(n, lo, hi int) bool { return n >= lo && n <= hi }
 
 // MaxWindow returns the maximum window as a duration.
 func (s Settings) MaxWindow() time.Duration { return time.Duration(s.MaxWindowMinutes) * time.Minute }
@@ -96,6 +113,16 @@ func (s Settings) ArrivalTolerance() time.Duration {
 // NoShowGrace returns the no-show grace as a duration.
 func (s Settings) NoShowGrace() time.Duration {
 	return time.Duration(s.NoShowGraceMinutes) * time.Minute
+}
+
+// LateArrivalGrace returns the late-arrival grace as a duration (zero = the policy is OFF).
+func (s Settings) LateArrivalGrace() time.Duration {
+	return time.Duration(s.LateArrivalGraceMinutes) * time.Minute
+}
+
+// NoShowAfter returns the no-show-after setting as a duration.
+func (s Settings) NoShowAfter() time.Duration {
+	return time.Duration(s.NoShowAfterMinutes) * time.Minute
 }
 
 // Booking is an active appointment as the calendar sees it: the id, the door

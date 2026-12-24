@@ -23,6 +23,7 @@ func registerResponseAssertions(sc *godog.ScenarioContext, w *world) {
 	sc.Step(`^the problem detail names appointment "([^"]+)"$`, w.wantDetailNames)
 	sc.Step(`^the response carries the header (\S+) (.+)$`, w.wantHeader)
 	sc.Step(`^the second response replays the first$`, w.wantReplay)
+	sc.Step(`^the second response is a fresh refusal$`, w.wantFreshRefusal)
 }
 
 func (w *world) wantStatus(want int) error {
@@ -80,6 +81,19 @@ func (w *world) wantReplay() error {
 	return nil
 }
 
+// wantFreshRefusal: a RETRYABLE refusal is not stored under the key (ADR
+// 0014), so the retry executes again and answers fresh, without the replay
+// header.
+func (w *world) wantFreshRefusal() error {
+	if w.last.header.Get("Idempotency-Replayed") != "" {
+		return fmt.Errorf("the second response is marked Idempotency-Replayed: a retryable refusal is not stored")
+	}
+	if w.last.status != w.prev.status {
+		return fmt.Errorf("the fresh refusal status = %d, want %d", w.last.status, w.prev.status)
+	}
+	return nil
+}
+
 func registerAppointmentAssertions(sc *godog.ScenarioContext, w *world) {
 	field := func(pattern string, name string, want any) {
 		sc.Step(pattern, func(alias string) error { return w.wantField(alias, name, want) })
@@ -92,7 +106,7 @@ func registerAppointmentAssertions(sc *godog.ScenarioContext, w *world) {
 	for _, cause := range []string{"LATE_ETA", "DOOR_REASSIGNED_OVERLAP"} {
 		field(`^appointment "([^"]+)" is at risk because `+cause+`$`, "atRiskCause", cause)
 	}
-	for _, reason := range []string{"CARRIER_REQUEST", "SITE_REQUEST", "ASN_CANCELLED", "TURNED_AWAY"} {
+	for _, reason := range []string{"CARRIER_REQUEST", "SITE_REQUEST", "ASN_CANCELLED", "TURNED_AWAY", "DOOR_RETIRED"} {
 		field(`^appointment "([^"]+)" was cancelled for reason `+reason+`$`, "cancellationReason", reason)
 	}
 	sc.Step(`^appointment "([^"]+)" is on door (\S+)$`, func(alias, door string) error { return w.wantField(alias, "doorCode", door) })

@@ -23,6 +23,8 @@ import (
 type Deps struct {
 	Appointments ports.AppointmentRepo
 	Calendars    ports.CalendarRepo
+	Plans        ports.PlanRepo  // optional: only the reschedule-plan use cases need it (ADR 0016)
+	PlanIDs      ports.PlanIDGen // optional, with Plans
 	Carriers     ports.CarrierRepo
 	Doors        ports.DoorView
 	Asns         ports.AsnView
@@ -199,6 +201,14 @@ type RescheduleCommand struct {
 // RescheduleAppointment moves a BOOKED appointment (D-4: window and/or door);
 // the same checks as a booking apply to the new door and window.
 func (s *Service) RescheduleAppointment(ctx context.Context, cmd RescheduleCommand) (views.AppointmentView, error) {
+	return s.reschedule(ctx, cmd, true)
+}
+
+// reschedule is RescheduleAppointment; carrierMayBook false skips the carrier
+// rule for a move the service itself starts (a retired door, ADR 0017): a
+// suspension keeps existing bookings, and the carrier asked for nothing.
+func (s *Service) reschedule(ctx context.Context, cmd RescheduleCommand, carrierMayBook bool) (views.AppointmentView, error) {
+	checkCarrier := s.carrierRule(carrierMayBook)
 	var out views.AppointmentView
 	err := s.d.UoW.Do(ctx, func(ctx context.Context) error {
 		a, err := s.loadForCommand(ctx, cmd.AppointmentID, cmd.ExpectedVersion)
@@ -225,7 +235,7 @@ func (s *Service) RescheduleAppointment(ctx context.Context, cmd RescheduleComma
 		if err != nil {
 			return err
 		}
-		if err := s.checkCarrierMayBook(ctx, a.Carrier().SCAC()); err != nil {
+		if err := checkCarrier(ctx, a.Carrier().SCAC()); err != nil {
 			return err
 		}
 		if err := s.checkNew(ctx, a, door, cal, a.ID().String()); err != nil {
@@ -241,6 +251,15 @@ func (s *Service) RescheduleAppointment(ctx context.Context, cmd RescheduleComma
 		return nil
 	})
 	return out, err
+}
+
+// carrierRule is checkCarrierMayBook, or no check at all for a move the
+// service starts.
+func (s *Service) carrierRule(carrierMayBook bool) func(context.Context, string) error {
+	if !carrierMayBook {
+		return func(context.Context, string) error { return nil }
+	}
+	return s.checkCarrierMayBook
 }
 
 // ErrPreconditionFailed is returned when an If-Match version is not the

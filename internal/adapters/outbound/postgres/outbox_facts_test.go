@@ -103,7 +103,7 @@ func TestAppointmentFactsRenderTheGoldenWireData(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.golden, func(t *testing.T) {
-			got, err := outbox.AppointmentFactData(c.event, glnOfGoldenWorld)
+			got, err := outbox.AppointmentFactData(c.event, glnOfGoldenWorld, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -153,7 +153,7 @@ func TestUnsetOptionalFieldsAreNullAndEmptyListsAreArrays(t *testing.T) {
 	got, err := outbox.AppointmentFactData(dockappointment.BookedEvent{
 		Header: apptHeader(1, ts(5, 12, 0, 0)), Direction: shared.Outbound, DoorCode: door1, Carrier: "ACME", WindowStart: ts(6, 8, 0, 0), WindowEnd: ts(6, 9, 0, 0),
 		ShipmentRefs: []string{"SHP-1"}, Provenance: dockappointment.Native,
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestUnsetOptionalFieldsAreNullAndEmptyListsAreArrays(t *testing.T) {
 			t.Errorf("%s misses %s", raw, want)
 		}
 	}
-	risk, err := outbox.AppointmentFactData(dockappointment.AtRisk{Header: apptHeader(2, ts(6, 7, 30, 0)), DoorCode: door1, Cause: dockappointment.DoorReassignedOverlap}, nil)
+	risk, err := outbox.AppointmentFactData(dockappointment.AtRisk{Header: apptHeader(2, ts(6, 7, 30, 0)), DoorCode: door1, Cause: dockappointment.DoorReassignedOverlap}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ type unknownCalendarEvent struct{ dockcalendar.Header }
 func (unknownCalendarEvent) EventName() string { return "DoorTeleported" }
 
 func TestAnUnknownFactHasNoWireShape(t *testing.T) {
-	if _, err := outbox.AppointmentFactData(unknownAppointmentEvent{}, nil); err == nil {
+	if _, err := outbox.AppointmentFactData(unknownAppointmentEvent{}, nil, nil); err == nil {
 		t.Error("an unknown appointment fact must be refused")
 	}
 	if _, err := outbox.CalendarFactData(unknownCalendarEvent{}, nil); err == nil {

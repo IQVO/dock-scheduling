@@ -306,7 +306,7 @@ func TestStatePredicates(t *testing.T) {
 }
 
 func TestParseReason(t *testing.T) {
-	for _, r := range []da.Reason{da.CarrierRequest, da.SiteRequest, da.AsnCancelled, da.TurnedAway} {
+	for _, r := range []da.Reason{da.CarrierRequest, da.SiteRequest, da.AsnCancelled, da.TurnedAway, da.DoorRetired} {
 		got, err := da.ParseReason(string(r))
 		if err != nil || got != r {
 			t.Fatalf("ParseReason(%s) = %s, %v", r, got, err)

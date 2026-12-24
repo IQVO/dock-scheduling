@@ -2,7 +2,7 @@
 id: architecture
 title: Architecture
 sidebar_label: Architecture
-description: "The hexagonal layout of dock-scheduling, its six binaries with roles and ports, a container diagram and its data stores."
+description: "The hexagonal layout of dock-scheduling, its seven binaries with roles and ports, a container diagram and its data stores."
 ---
 
 # Architecture
@@ -24,6 +24,7 @@ Source: `internal/`, `cmd/`, `migrations/`, `analytics/migrations/`, `charts/doc
 | Inbound adapter | `internal/adapters/inbound/http` | chi router for `apis/openapi.yaml`: handlers, RFC 7807 problems (`errors.go`), `Idempotency-Key` middleware, ETag/`If-Match`, `/healthz`, `/readyz`, `/metrics`; plus the reports router for `apis/openapi-reports.yaml`. No auth middleware. |
 | Inbound adapter | `internal/adapters/inbound/kafka` | The yard, facility, ASN and CPT consumers and the analytics consumer: CloudEvents decode, dispatch on the full `type`, retry with backoff, dead-letter topic. Decode only; every effect is a use case. |
 | Inbound adapter | `internal/adapters/inbound/mcp` | MCP server (Streamable HTTP): five read tools, four write tools, one resource and prompts, authority levels. |
+| Inbound adapter | `internal/adapters/inbound/a2a` | A2A agent (JSON-RPC over HTTP, ADR 0015): two skills, `appointment_options` (L1) and `book_or_reschedule_appointment` (L3, the MCP book and reschedule use cases with their idempotency guard and `via: a2a` attribution); problems in the message envelope with the REST catalogue's status and slug. |
 | Outbound adapter | `internal/adapters/outbound/postgres` | pgx repositories, unit of work (`pgtx`), outbox publisher and store, idempotency store, embedded migrations. |
 | Outbound adapter | `internal/adapters/outbound/analyticsstore` | The analytical database: writer `Projection`, read-only `Reader`, its own migrations. |
 | Outbound adapter | `internal/adapters/outbound/outbox` | The relay loop that drains the outbox to a handler. |
@@ -37,18 +38,19 @@ Source: `internal/`, `cmd/`, `migrations/`, `analytics/migrations/`, `charts/doc
 
 ## Binaries and ports
 
-All six binaries are built into one image (`Dockerfile` loops over `cmd/*`).
+All seven binaries are built into one image (`Dockerfile` loops over `cmd/*`).
 
 | Binary | Role | Port | Probes |
 | --- | --- | --- | --- |
 | `cmd/api` | REST API, in-process outbox relay and the four Kafka consumers, all always on, on real Postgres and Kafka. | `HTTP_ADDR`, default `:8080` | `GET /healthz`, `GET /readyz` (Postgres ping and a Kafka metadata request), `GET /metrics` |
 | `cmd/mcp` | MCP server, Streamable HTTP, over the same use cases; no relay, no consumer. Serves `/mcp` and `/`. | `MCP_ADDR`, default `:8090` | `GET /healthz`, `GET /readyz`, `GET /metrics` |
+| `cmd/a2a` | A2A agent (JSON-RPC over HTTP, ADR 0015) over the same use cases: the read skill `appointment_options` and the write skill `book_or_reschedule_appointment`; no relay, no consumer. Serves `/`, `/a2a` and the card at `/.well-known/agent-card.json`. | `A2A_ADDR`, default `:8093` | `GET /healthz`, `GET /readyz`, `GET /metrics` |
 | `cmd/projector` | The only writer of the analytical database: consumes `warehouse.dock-scheduling.analytics`; exits non-zero if its consumer stops. | `ADMIN_ADDR`, default `:8091` | `GET /healthz`, `GET /readyz` |
 | `cmd/reports` | Read-only HTTP reader of the analytical database: `/reports/schedule-adherence`, `/reports/freshness`. | `HTTP_ADDR`, default `:8092` | `GET /healthz`, `GET /readyz`, `GET /metrics` |
 | `cmd/relay` | Optional stand-alone outbox relay (same loop as the api's). No migrations. | `ADMIN_ADDR`, default `:8094` | `GET /healthz` |
 | `cmd/sweep` | One-shot CronJob entrypoint: POSTs `/no-show-sweeps` with retry, then asks the sidecar to quit. | none | exit code |
 
-There is no `cmd/a2a`: this service has no A2A server. Variables per binary are in [Configuration](/docs/operations/configuration); boot and shutdown order in the [Runbook](/docs/operations/runbook).
+Variables per binary are in [Configuration](/docs/operations/configuration); boot and shutdown order in the [Runbook](/docs/operations/runbook).
 
 ## Container diagram
 

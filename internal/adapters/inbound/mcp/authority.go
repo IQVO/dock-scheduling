@@ -11,6 +11,9 @@ const (
 	authorityMetaKey = "com.warehouse/authority"
 	// authorityL1 reads facts and changes nothing.
 	authorityL1 = "L1"
+	// authorityL2 recommends: it returns a proposal and changes no appointment,
+	// door or calendar (a stored plan is the proposal itself, ADR 0016).
+	authorityL2 = "L2"
 	// authorityL3 changes state; a human confirmation sits between the proposal
 	// and the call, held by the client, and the change is attributable.
 	authorityL3 = "L3"

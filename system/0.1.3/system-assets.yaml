@@ -1,0 +1,37 @@
+# dock-scheduling 0.1.3 (v0.1.3, a1a029c) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/system-assets/v1
+application: application.yaml
+release:
+  version: 0.1.3
+  tag: v0.1.3
+  commit: a1a029c4299d6e60e19e5e33d3f73327b8e2df8b
+  chart: oci://ghcr.io/iqvo/dock-scheduling:0.1.3
+  images:
+  - ghcr.io/iqvo/warehouse-infra/dock-scheduling:a1a029c-arm64
+  drift:
+  - cluster runs chart 'dock-scheduling-0.1.0', not the released chart dock-scheduling-0.1.3
+assets:
+- id: dock-scheduling/openapi-reports
+  kind: openapi
+  path: openapi/openapi-reports.yaml
+  spec:
+    name: openapi
+    version: 3.0.3
+  version: 1.0.0
+  exposure: kong
+- id: dock-scheduling/openapi
+  kind: openapi
+  path: openapi/openapi.yaml
+  spec:
+    name: openapi
+    version: 3.0.3
+  version: 1.0.0
+  exposure: kong
+- id: dock-scheduling/asyncapi
+  kind: asyncapi
+  path: asyncapi/asyncapi.yaml
+  spec:
+    name: asyncapi
+    version: 2.6.0
+  version: 1.0.0
+  exposure: kafka

@@ -25,6 +25,13 @@ type Service interface {
 	CancelAppointment(ctx context.Context, cmd usecases.CancelCommand) (views.AppointmentView, error)
 	ReportEta(ctx context.Context, cmd usecases.EtaCommand) (views.EtaResult, error)
 
+	// The reschedule plan (ADR 0016): propose stores a plan and changes no
+	// appointment; apply moves the appointments of a stored plan once.
+	ProposeReschedulePlan(ctx context.Context, cmd usecases.ProposePlanCommand) (views.PlanView, error)
+	GetDockBriefing(ctx context.Context, q usecases.BriefingQuery) (views.BriefingView, error)
+	ProposeLateArrivalActions(ctx context.Context, cmd usecases.LateArrivalCommand) (views.PlanView, error)
+	ApplyReschedulePlan(ctx context.Context, planID string) (views.PlanView, error)
+
 	// The carrier registry (ADR 0012).
 	GetCarrier(ctx context.Context, scac string) (views.CarrierView, error)
 	ListCarriers(ctx context.Context, status carrier.Status, limit int, cursor string) (views.CarrierPage, error)

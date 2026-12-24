@@ -35,6 +35,7 @@ func toCalendarView(c *dockcalendar.DockCalendar) views.DockCalendarView {
 		Settings: views.SettingsView{
 			MaxWindowMinutes: s.MaxWindowMinutes, SlotGranularityMinutes: s.SlotGranularityMinutes,
 			ArrivalToleranceMinutes: s.ArrivalToleranceMinutes, NoShowGraceMinutes: s.NoShowGraceMinutes,
+			LateArrivalGraceMinutes: s.LateArrivalGraceMinutes, NoShowAfterMinutes: s.NoShowAfterMinutes,
 		},
 	}
 	for _, h := range c.OperatingHours() {

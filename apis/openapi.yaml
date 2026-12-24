@@ -24,7 +24,10 @@ info:
 
     Events are published as CloudEvents on `warehouse.dock-scheduling.events` through a transactional outbox (see
     `apis/asyncapi.yaml`, ADR 0004). Every `POST` is idempotent: send an `Idempotency-Key`; a replay carries
-    `Idempotency-Replayed: true`. Lists are keyset-paged (`limit`, `cursor`) and answer `{items, nextCursor}`. Errors are
+    `Idempotency-Replayed: true`. A retried request is answered from the store only when its first answer is final for
+    it: successes and FINAL/OUTCOME refusals replay; a RETRYABLE refusal (`concurrent-update`, `door-double-booked`,
+    `carrier-suspended`, `unknown-asn`, `window-in-past` and the other state-dependent problem types of ADR 0014) is
+    not stored — the key is released and the retry executes again. Lists are keyset-paged (`limit`, `cursor`) and answer `{items, nextCursor}`. Errors are
     RFC 7807 problem documents with `type = https://errors.dock-scheduling.warehouse-systems.dev/<slug>`. There is no
     authentication layer (fleet decision 2026-09-11).
 
@@ -251,8 +254,8 @@ paths:
       summary: Cancel an appointment
       description: |
         Cancels a `BOOKED` or `CHECKED_IN` appointment and frees its door window. `reason` is `CARRIER_REQUEST` or
-        `SITE_REQUEST` (the dock planner); `TURNED_AWAY` (gate refusal) and `ASN_CANCELLED` (every ASN cancelled) are set only by
-        the service. Requires an `Idempotency-Key`; `If-Match` is honoured. Publishes `DockAppointmentCancelled`.
+        `SITE_REQUEST` (the dock planner); `TURNED_AWAY` (gate refusal), `ASN_CANCELLED` (every ASN cancelled) and
+        `DOOR_RETIRED` (the door was retired and no other door took the window, ADR 0017) are set only by the service. Requires an `Idempotency-Key`; `If-Match` is honoured. Publishes `DockAppointmentCancelled`.
       tags: [Appointments]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -443,10 +446,15 @@ paths:
       - $ref: "#/components/parameters/SiteId"
     put:
       operationId: declareCalendarSettings
+      x-no-event-reason: "Updates the site's booking settings and bumps the calendar version; no event is raised (DockCalendar.DeclareSettings)."
       summary: Declare the booking settings of a site
       description: |
         Sets `maxWindowMinutes` (1..240), `slotGranularityMinutes` (1..240), `arrivalToleranceMinutes` (0..240) and
-        `noShowGraceMinutes` (0..1440). Idempotent by method.
+        `noShowGraceMinutes` (0..1440). Optionally opts the site into the late-arrival policy of ADR 0016 with
+        `lateArrivalGraceMinutes` (0..1440, default 0 = OFF) and `noShowAfterMinutes` (0 = right after the grace,
+        otherwise at least the grace; 0 while the policy is off). The policy only lets an agent PROPOSE a plan
+        (MCP `propose_late_arrival_actions`); nothing moves or is marked no-show without a person approving it.
+        A PUT replaces all settings: leaving the two fields out turns the policy OFF. Idempotent by method.
       tags: [Dock calendar]
       requestBody:
         required: true
@@ -459,6 +467,8 @@ paths:
               slotGranularityMinutes: 15
               arrivalToleranceMinutes: 15
               noShowGraceMinutes: 60
+              lateArrivalGraceMinutes: 0
+              noShowAfterMinutes: 0
       responses:
         "200":
           description: The settings are declared.
@@ -792,6 +802,9 @@ paths:
         Marks every `BOOKED` appointment whose `windowEnd` plus the site's no-show grace has passed as `NO_SHOW`, each in its
         own transaction, and answers the ids it marked. Naturally idempotent (a second run marks nothing new); driven by a
         CronJob. Requires an `Idempotency-Key` like every POST. Publishes `DockAppointmentNoShow` per appointment.
+        The same run then rehomes, at most 100 per run, the future `BOOKED` appointments still on a retired door (ADR 0017:
+        `DockAppointmentRescheduled`, or `DockAppointmentCancelled` with `DOOR_RETIRED`); they are not in the answer. A
+        failure of either pass answers 500 (the CronJob retries); the no-show marks already made stay.
       tags: [Sweeps]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -929,8 +942,11 @@ components:
         Caller-generated unique key (a UUID per logical submit; a retry reuses it) that makes a retried request safe.
         Required on every POST; answered with 400 `idempotency-key-required` when absent and 400
         `idempotency-key-invalid` when it is longer than 128 characters or not printable ASCII. A replay with the same key
-        and the same request (method, path and body) returns the stored response with `Idempotency-Replayed: true`; the
-        same key with a different request is a 409 `idempotency-key-reused`.
+        and the same request (method, path and body) returns the stored response with `Idempotency-Replayed: true` when
+        the first answer was final for it (a success, or a FINAL/OUTCOME refusal of ADR 0014); a RETRYABLE refusal
+        (an optimistic-lock conflict, a state or referenced fact that can change, a window in the past) is not stored,
+        the key is released and the retry executes again; the same key with a different request is a 409
+        `idempotency-key-reused`.
       schema:
         type: string
         minLength: 1
@@ -1320,7 +1336,7 @@ components:
                 type: https://errors.dock-scheduling.warehouse-systems.dev/invalid-reason
                 title: Cancellation reason is invalid
                 status: 422
-                detail: cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED or TURNED_AWAY
+                detail: cancellation reason must be CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY or DOOR_RETIRED
                 instance: /appointments/appt-123e4567-e89b-12d3-a456-426614174000/cancellations
             invalidEta:
               summary: ErrInvalidEta
@@ -1471,7 +1487,7 @@ components:
       properties:
         reason:
           type: string
-          description: "`TURNED_AWAY` and `ASN_CANCELLED` are set by the service only."
+          description: "`TURNED_AWAY`, `ASN_CANCELLED` and `DOOR_RETIRED` are set by the service only."
           enum: [CARRIER_REQUEST, SITE_REQUEST]
     EtaReportRequest:
       type: object
@@ -1529,7 +1545,7 @@ components:
           nullable: true
           enum: [LATE_ETA, DOOR_REASSIGNED_OVERLAP]
         completedAt: { type: string, format: date-time, nullable: true }
-        cancellationReason: { type: string, nullable: true, enum: [CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY] }
+        cancellationReason: { type: string, nullable: true, enum: [CARRIER_REQUEST, SITE_REQUEST, ASN_CANCELLED, TURNED_AWAY, DOOR_RETIRED] }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
       example:
@@ -1701,6 +1717,18 @@ components:
         slotGranularityMinutes: { type: integer, minimum: 1, maximum: 240 }
         arrivalToleranceMinutes: { type: integer, minimum: 0, maximum: 240 }
         noShowGraceMinutes: { type: integer, minimum: 0, maximum: 1440 }
+        lateArrivalGraceMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          default: 0
+          description: Late-arrival policy (ADR 0016). 0 = OFF. Otherwise the minutes after its window start a late appointment is proposed the next valid slot.
+        noShowAfterMinutes:
+          type: integer
+          minimum: 0
+          maximum: 1440
+          default: 0
+          description: Minutes after the window start from which a no-show is proposed. 0 = right after the grace; otherwise at least `lateArrivalGraceMinutes`, and 0 while the policy is off.
     ScheduleClosureRequest:
       type: object
       required: [doorCode, from, to, reason]

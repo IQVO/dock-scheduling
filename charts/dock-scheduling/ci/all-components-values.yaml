@@ -28,6 +28,14 @@ autoscaling:
     enabled: true
 mcp:
   enabled: true
+a2a:
+  enabled: true
+  route:
+    enabled: true
+    parentRefs:
+      - name: agent-router
+        namespace: envoy-gateway-system
+        sectionName: http
 relay:
   enabled: true
 analytics:

@@ -18,7 +18,7 @@ import (
 // attribution labels that become the event's `initiated_by`. The adapter, not
 // the caller, stamps the surface: via is always mcp.
 type attribution struct {
-	IdempotencyKey string `json:"idempotencyKey" jsonschema:"a unique value per logical request, 1..128 printable ASCII characters; retry with the SAME key and arguments to get the stored answer instead of a second change, the same key with other arguments is refused (idempotency-key-reused)"`
+	IdempotencyKey string `json:"idempotencyKey" jsonschema:"a unique value per logical request, 1..128 printable ASCII characters; retry with the SAME key and arguments to get the stored answer instead of a second change (a retryable refusal is not stored: the same key may run the work again once the state changed), the same key with other arguments is refused (idempotency-key-reused)"`
 	ProposalID     string `json:"proposalId,omitempty" jsonschema:"optional id of the proposal this change executes, recorded for attribution (max 128 characters)"`
 	ApprovedBy     string `json:"approvedBy,omitempty" jsonschema:"optional id of the human who approved the proposal, recorded for attribution (max 128 characters)"`
 	AgentID        string `json:"agentId,omitempty" jsonschema:"optional id of the calling agent, recorded for attribution (max 128 characters)"`
@@ -81,8 +81,8 @@ func writeTool[O any, P writeAnswer[O]](ctx context.Context, d Deps, tool string
 	P(&out).markReplayed(outcome.Replayed)
 	trace.SpanFromContext(ctx).SetAttributes(attribute.Bool("idempotency.replayed", outcome.Replayed))
 	fields := append([]any{"tool", tool}, P(&out).logFields()...)
-	slog.InfoContext(ctx, "mcp write", append(fields, "via", string(initiator.Via()), "agent_id", initiator.AgentID(), "proposal_id", initiator.ProposalID(),
-		"approved_by", initiator.ApprovedBy(), "replayed", outcome.Replayed)...)
+	slog.InfoContext(ctx, "mcp write", append(fields, "via", string(initiator.Via()), "agent_id", logReplacer.Replace(initiator.AgentID()),
+		"proposal_id", logReplacer.Replace(initiator.ProposalID()), "approved_by", logReplacer.Replace(initiator.ApprovedBy()), "replayed", outcome.Replayed)...)
 	return out, nil
 }
 
@@ -186,7 +186,7 @@ func (in cancelInput) command() (usecases.CancelCommand, error) {
 		return usecases.CancelCommand{}, argError("expectedVersion must not be negative")
 	}
 	// Over REST (and here) only the two caller-chosen reasons are accepted;
-	// ASN_CANCELLED and TURNED_AWAY belong to the policies.
+	// ASN_CANCELLED, TURNED_AWAY and DOOR_RETIRED belong to the policies.
 	if in.Reason != string(dockappointment.CarrierRequest) && in.Reason != string(dockappointment.SiteRequest) {
 		return usecases.CancelCommand{}, dockappointment.ErrInvalidReason
 	}

@@ -1,0 +1,64 @@
+{{- if and .Values.a2a.enabled .Values.a2a.route.enabled -}}
+{{- /*
+A2A exposure through the Agent Router (Envoy Gateway), NOT Kong (warehouse-infra
+ADR 0014): the parentRefs value targets the shared `agent-router` Gateway and comes
+from the platform anchor `a2a.route.parentRefs` of helm-values/_platform.yaml, never
+from `gatewayApi.parentRefs` (that is Kong). Kong serves the REST APIs only (the api
+and analytics reports routes).
+
+Host contract: /api/a2a/<context> -> Service <context>-a2a:8093, prefix rewritten
+to / (the JSON-RPC root mount; /.well-known/agent-card.json stays reachable
+under the same prefix, so card discovery works through the gateway too).
+healthz and readyz deliberately stay off the host - they are Kubernetes probe
+concerns, not a public endpoint.
+
+No Kong annotations: the konghq.com/plugins annotation is Kong-only and inert on
+Envoy Gateway, and this chart's KongPlugins do not apply to the route. NO auth
+of any kind - endpoints are unauthenticated by fleet-wide decision.
+
+timeouts.request: Envoy's default route timeout is 15s, which would cut long
+A2A calls and streamed (SSE) responses; "0s" disables it (Gateway API: zero means
+no timeout). Set a2a.route.timeouts.request to a duration to bound it again.
+*/ -}}
+{{- range .Values.a2a.route.parentRefs }}
+{{- if not .name }}
+{{- fail "a2a.route.enabled needs a2a.route.parentRefs[].name and .namespace: the Agent Router Gateway comes from the platform anchor (warehouse-infra helm-values/_platform.yaml, a2a.route.parentRefs), never from gatewayApi.parentRefs (Kong)" }}
+{{- end }}
+{{- end }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "dock-scheduling.a2aFullname" . }}
+  labels:
+    {{- include "dock-scheduling.labels" . | nindent 4 }}
+    app.kubernetes.io/component: a2a
+spec:
+  parentRefs:
+    {{- range .Values.a2a.route.parentRefs }}
+    - name: {{ .name }}
+      namespace: {{ .namespace }}
+      {{- if .sectionName }}
+      sectionName: {{ .sectionName }}
+      {{- end }}
+    {{- end }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .Values.a2a.route.path }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      {{- with .Values.a2a.route.timeouts }}
+      {{- if .request }}
+      timeouts:
+        request: {{ .request | quote }}
+      {{- end }}
+      {{- end }}
+      backendRefs:
+        - name: {{ include "dock-scheduling.a2aFullname" . }}
+          port: {{ .Values.a2a.service.port }}
+{{- end }}

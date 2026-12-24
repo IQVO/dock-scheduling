@@ -26,7 +26,7 @@ type fakeClock struct{ now time.Time }
 
 func (c *fakeClock) Now() time.Time { return c.now }
 
-type fakeIDs struct{ appt, closure int }
+type fakeIDs struct{ appt, closure, plan int }
 
 func (f *fakeIDs) NewAppointmentID() string {
 	f.appt++
@@ -36,6 +36,11 @@ func (f *fakeIDs) NewAppointmentID() string {
 func (f *fakeIDs) NewClosureID() string {
 	f.closure++
 	return fmt.Sprintf("clo-%08x-e89b-12d3-a456-426614174001", f.closure)
+}
+
+func (f *fakeIDs) NewPlanID() string {
+	f.plan++
+	return fmt.Sprintf("plan-%08x-e89b-12d3-a456-426614174002", f.plan)
 }
 
 func apptN(n int) string { return fmt.Sprintf("appt-%08x-e89b-12d3-a456-426614174000", n) }
@@ -51,14 +56,20 @@ type env struct {
 	evSeq   int
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, func(*usecases.Deps) {}) }
+
+// newEnvWith is newEnv with the service's ports adjusted (a failing or
+// scripted double around the memory store).
+func newEnvWith(t *testing.T, adjust func(*usecases.Deps)) *env {
 	t.Helper()
 	s := memory.NewStore()
 	e := &env{t: t, store: s, metrics: &memory.Metrics{}, clock: &fakeClock{now: t0}, ids: &fakeIDs{}}
-	e.svc = usecases.New(usecases.Deps{
-		Appointments: s.Appointments(), Calendars: s.Calendars(), Carriers: s.Carriers(), Doors: s.Doors(), Asns: s.Asns(), Cutoffs: s.Cutoffs(),
+	deps := usecases.Deps{
+		Appointments: s.Appointments(), Calendars: s.Calendars(), Carriers: s.Carriers(), Doors: s.Doors(), Asns: s.Asns(), Cutoffs: s.Cutoffs(), Plans: s.Plans(), PlanIDs: e.ids,
 		Processed: s, Events: s, Metrics: e.metrics, IDs: e.ids, Clock: e.clock, UoW: s,
-	})
+	}
+	adjust(&deps)
+	e.svc = usecases.New(deps)
 	ctx := context.Background()
 	must(t, s.Doors().UpsertZone(ctx, "zone-dock", "WH1"))
 	must(t, s.Doors().UpsertZone(ctx, "zone-dock2", "WH2"))

@@ -124,6 +124,21 @@ func (a *api) do(t *testing.T, method, path string, body any, headers map[string
 	return resp.StatusCode, resp.Header, raw
 }
 
+// dialBrokers reports what a plain TCP dial to each broker address does right now.
+func dialBrokers(brokers []string) string {
+	var out []string
+	for _, b := range brokers {
+		c, err := net.DialTimeout("tcp", b, 2*time.Second)
+		if err != nil {
+			out = append(out, b+": "+err.Error())
+			continue
+		}
+		out = append(out, fmt.Sprintf("%s: CONNECTED (local %s, remote %s) - something answers on the stopped broker's address", b, c.LocalAddr(), c.RemoteAddr()))
+		_ = c.Close()
+	}
+	return strings.Join(out, "; ")
+}
+
 func waitFor(t *testing.T, what string, deadline time.Duration, cond func() bool) {
 	t.Helper()
 	end := time.Now().Add(deadline)
@@ -365,15 +380,29 @@ func (j *journey) kafkaOutage(t *testing.T) {
 	if status, _, body := j.a.do(t, "GET", "/readyz", nil, nil); status != http.StatusOK {
 		t.Fatalf("/readyz before the outage = %d: %s", status, body)
 	}
+	brokers := kafkatest.Brokers(t)
+	stopped := time.Now()
 	kafkatest.Stop(t)
 	var header http.Header
 	var body []byte
-	// The verdict is cached for 3s and bounded by 2s: poll past both.
-	waitFor(t, "/readyz to report the outage", 30*time.Second, func() bool {
+	// The verdict is cached for 3s and bounded by 2s: poll past both. Every probe is kept: do() reads a transport
+	// error as status 0, so a bare "timed out" cannot tell a hung /readyz from a /readyz that kept answering 200.
+	var probes []string
+	outageDeadline := time.Now().Add(30 * time.Second)
+	for {
+		began := time.Now()
 		var status int
 		status, header, body = j.a.do(t, "GET", "/readyz", nil, nil)
-		return status == http.StatusServiceUnavailable
-	})
+		probes = append(probes, fmt.Sprintf("+%s status=%d took=%s", began.Sub(stopped).Round(100*time.Millisecond), status, time.Since(began).Round(10*time.Millisecond)))
+		if status == http.StatusServiceUnavailable {
+			break
+		}
+		if time.Now().After(outageDeadline) {
+			t.Fatalf("timed out waiting for /readyz to report the outage\nbrokers %v; direct dial after the stop: %s\nlast body: %.300s\nprobes (%d):\n  %s",
+				brokers, dialBrokers(brokers), body, len(probes), strings.Join(probes, "\n  "))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if ct := header.Get("Content-Type"); ct != "application/problem+json" {
 		t.Errorf("content type = %q, want application/problem+json", ct)
 	}

@@ -62,10 +62,14 @@ type outboxEnvelope struct {
 	Data        any       `json:"data"`
 }
 
-// PublishAppointmentEvents implements ports.EventPublisher.
+// PublishAppointmentEvents implements ports.EventPublisher. An appointment
+// fact raised by an agent write (MCP or A2A) carries the attribution the use
+// case's context holds as `initiated_by` (ADR 0007 follow-up, ADR 0016), the
+// same way the carrier facts do; REST writes and policies carry none.
 func (p *OutboxPublisher) PublishAppointmentEvents(ctx context.Context, events ...dockappointment.Event) error {
+	by := initiatedBy(usecases.InitiatorFrom(ctx))
 	for _, e := range events {
-		data, err := outbox.AppointmentFactData(e, p.glnLookup(ctx))
+		data, err := outbox.AppointmentFactData(e, p.glnLookup(ctx), by)
 		if err != nil {
 			return err
 		}

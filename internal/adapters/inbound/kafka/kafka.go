@@ -23,8 +23,9 @@
 // retried on the SAME message with capped exponential backoff, forever: every
 // effect is idempotent under the claimed event id, and dropping a transiently
 // unhandleable fact would silently lose it. A topic that does not exist yet is
-// kafka-go's internal retry, surfaced through the reader's ErrorLogger: retry
-// logs, never a crash.
+// WAITED for before the group join (topic_wait.go, ADR 0018): kafka-go would
+// join against the missing topic, get no partitions and never rebalance when it
+// appears. The wait is logged, never a crash.
 package kafka
 
 import (
@@ -66,16 +67,22 @@ type Transport struct {
 }
 
 // NewTransport is the kafka-go Transport over brokers. Constructing readers
-// and writers never dials: the connection is opened by the first FetchMessage
-// inside the consumer's own goroutine, so an unreachable broker never blocks
-// process startup.
+// and writers never dials: the reader is a lazyReader whose first FetchMessage,
+// inside the consumer's own goroutine, waits for the consumed topic to exist
+// and only then builds the kafka-go reader (and so joins the group; ADR 0018),
+// so an unreachable broker never blocks process startup.
 func NewTransport(brokers []string, logger *slog.Logger) Transport {
 	logger = defaultLogger(logger)
 	return Transport{
 		Readers: func(topic, groupID string) Reader {
-			cfg := readerConfig(brokers, topic, groupID)
-			cfg.ErrorLogger = readerErrorLogger(logger, topic)
-			return kafkago.NewReader(cfg)
+			return &lazyReader{
+				wait: newTopicWait(brokers, topic, logger),
+				build: func() Reader {
+					cfg := readerConfig(brokers, topic, groupID)
+					cfg.ErrorLogger = readerErrorLogger(logger, topic)
+					return kafkago.NewReader(cfg)
+				},
+			}
 		},
 		DeadLetters: func(topic string) DeadLetterWriter { return newDLQWriter(brokers, topic) },
 		Logger:      logger,
@@ -108,7 +115,7 @@ func defaultLogger(logger *slog.Logger) *slog.Logger {
 // unreachable broker.
 func readerErrorLogger(logger *slog.Logger, topic string) kafkago.LoggerFunc {
 	return func(format string, args ...any) {
-		logger.Error("kafka reader error; retrying", "topic", topic, "detail", fmt.Sprintf(format, args...))
+		logger.Error("kafka reader error; retrying", "topic", topic, "detail", sanitizeLog(fmt.Sprintf(format, args...)))
 	}
 }
 
@@ -231,7 +238,7 @@ func (l *consumeLoop) handleWithDeadLetter(ctx context.Context, p RetryPolicy, s
 	if l.deadLetter != nil && errors.As(err, &poison) {
 		cause := deadLetterCause(err)
 		l.logger.ErrorContext(ctx, l.name+" message can never be applied; dead-lettering it without retry",
-			"error", cause, "partition", msg.Partition, "offset", msg.Offset)
+			"error", sanitizeErr(cause), "partition", msg.Partition, "offset", msg.Offset)
 		return l.retryUntilOK(ctx, p, sleep, "dead-letter publish", msg, func() error {
 			return l.deadLetter(ctx, msg, cause)
 		})
@@ -256,7 +263,7 @@ func (l *consumeLoop) retryUntilOK(ctx context.Context, p RetryPolicy, sleep sle
 			return ctx.Err()
 		}
 		l.logger.ErrorContext(ctx, l.name+" "+what+" failed; retrying the same message",
-			"error", err, "partition", msg.Partition, "offset", msg.Offset,
+			"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset,
 			"attempt", attempt, "retry_in", delay)
 		if err := sleep(ctx, delay); err != nil {
 			return err

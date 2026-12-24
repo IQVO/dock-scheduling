@@ -40,6 +40,7 @@ GROUPS = [
 BASE = DB + KAFKA + GROUPS
 ENABLE_EVERYTHING = BASE + [
     "--set", "mcp.enabled=true",
+    "--set", "a2a.enabled=true",
     "--set", "relay.enabled=true",
     "--set", "analytics.enabled=true",
     "--set", "analytics.database.projectorUrl=postgres://projector@example.invalid:5432/a",
@@ -66,6 +67,10 @@ WANT_ENV: dict[str, set[str]] = {
         "MCP_ADDR", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL", "KAFKA_BROKERS",
         "SHUTDOWN_DRAIN_DELAY", "ENVIRONMENT", "SERVICE_VERSION", "OTEL_EXPORTER_OTLP_ENDPOINT",
     },
+    f"{RELEASE}-a2a": {  # cmd/a2a
+        "A2A_ADDR", "A2A_AGENT_URL", "LOG_LEVEL", "DATABASE_URL", "MIGRATIONS_DATABASE_URL", "KAFKA_BROKERS",
+        "SHUTDOWN_DRAIN_DELAY", "ENVIRONMENT", "SERVICE_VERSION", "OTEL_EXPORTER_OTLP_ENDPOINT",
+    },
     f"{RELEASE}-relay": {  # cmd/relay
         "ADMIN_ADDR", "OUTBOX_RELAY_INTERVAL", "OUTBOX_BATCH_SIZE", "OUTBOX_MAX_ATTEMPTS",
         "DATABASE_URL", "KAFKA_BROKERS",
@@ -85,12 +90,14 @@ REQUIRED_WHEN_SET = {
     RELEASE: {"OUTBOX_RELAY_INTERVAL", "OUTBOX_BATCH_SIZE",
               "OUTBOX_MAX_ATTEMPTS", "SHUTDOWN_DRAIN_DELAY"},
     f"{RELEASE}-mcp": {"SHUTDOWN_DRAIN_DELAY"},
+    f"{RELEASE}-a2a": {"SHUTDOWN_DRAIN_DELAY", "A2A_AGENT_URL"},
     f"{RELEASE}-relay": {"OUTBOX_RELAY_INTERVAL", "OUTBOX_BATCH_SIZE", "OUTBOX_MAX_ATTEMPTS"},
     f"{RELEASE}-projector": {"SHUTDOWN_DRAIN_DELAY"},
     f"{RELEASE}-reports": {"SHUTDOWN_DRAIN_DELAY"},
 }
 COMMANDS = {
     f"{RELEASE}-mcp": ["/app/mcp"],
+    f"{RELEASE}-a2a": ["/app/a2a"],
     f"{RELEASE}-relay": ["/app/relay"],
     f"{RELEASE}-projector": ["/app/projector"],
     f"{RELEASE}-reports": ["/app/reports"],
@@ -143,6 +150,12 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
         failures.append("the MCP Service was not rendered with mcp.enabled=true")
     elif selector_of(services[mcp]).get("app.kubernetes.io/component") != "mcp":
         failures.append("the MCP Service selector must pin component=mcp")
+
+    a2a = f"{RELEASE}-a2a"
+    if a2a not in services:
+        failures.append("the A2A Service was not rendered with a2a.enabled=true")
+    elif selector_of(services[a2a]).get("app.kubernetes.io/component") != "a2a":
+        failures.append("the A2A Service selector must pin component=a2a")
 
     reports = f"{RELEASE}-reports"
     if reports not in services:
@@ -206,7 +219,7 @@ def check_components(docs: list[dict], failures: list[str]) -> None:
     # Optional components stay off the default render.
     default = render(BASE)
     names = [d["metadata"]["name"] for d in default]
-    for suffix in ("-mcp", "-relay", "-projector", "-reports"):
+    for suffix in ("-mcp", "-a2a", "-relay", "-projector", "-reports"):
         if any(n.endswith(suffix) for n in names):
             failures.append(f"an optional component rendered on the default render: {suffix}")
 

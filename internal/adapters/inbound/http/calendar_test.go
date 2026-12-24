@@ -29,6 +29,9 @@ func TestDockCalendarDefaultsAndSettings(t *testing.T) {
 	if got := decode(t, rec)["settings"].(map[string]any); got["maxWindowMinutes"] != float64(120) || got["noShowGraceMinutes"] != float64(90) {
 		t.Fatalf("settings not applied: %s", rec.Body.String())
 	}
+	if got := decode(t, rec)["settings"].(map[string]any); got["lateArrivalGraceMinutes"] != float64(0) || got["noShowAfterMinutes"] != float64(0) {
+		t.Fatalf("the late-arrival policy is OFF unless the site opts in: %s", rec.Body.String())
+	}
 	wantProblem(t, e.put("/sites/WH1/dock-calendar/settings", `{"maxWindowMinutes":0,"slotGranularityMinutes":15,"arrivalToleranceMinutes":15,"noShowGraceMinutes":60}`), 422, "invalid-settings")
 	wantProblem(t, e.put("/sites/WH1/dock-calendar/settings", `{"maxWindowMinutes":60}x`), 400, "malformed-request-body")
 	wantProblem(t, e.get("/sites/"+strings.Repeat("x", 65)+"/dock-calendar"), 400, "invalid-path-parameter")
@@ -137,5 +140,26 @@ func TestNoShowSweepMarksOnlyAppointmentsPastTheGrace(t *testing.T) {
 	rec = e.post("/no-show-sweeps", "")
 	if decode(t, rec)["count"] != float64(0) {
 		t.Fatalf("a second sweep marks nothing new (naturally idempotent): %s", rec.Body.String())
+	}
+}
+
+func TestLateArrivalPolicyIsDeclaredAndHeldToItsRule(t *testing.T) {
+	e := newEnv(t)
+	const base = `"maxWindowMinutes":240,"slotGranularityMinutes":15,"arrivalToleranceMinutes":15,"noShowGraceMinutes":60`
+	rec := e.put("/sites/WH1/dock-calendar/settings", `{`+base+`,"lateArrivalGraceMinutes":30,"noShowAfterMinutes":90}`)
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode(t, rec)["settings"].(map[string]any); got["lateArrivalGraceMinutes"] != float64(30) || got["noShowAfterMinutes"] != float64(90) {
+		t.Fatalf("policy not declared: %s", rec.Body.String())
+	}
+	if got := decode(t, e.get("/sites/WH1/dock-calendar"))["settings"].(map[string]any); got["lateArrivalGraceMinutes"] != float64(30) {
+		t.Fatalf("policy not stored: %v", got)
+	}
+	// A PUT replaces every setting: leaving the two fields out turns the policy OFF.
+	rec = e.put("/sites/WH1/dock-calendar/settings", `{`+base+`}`)
+	if got := decode(t, rec)["settings"].(map[string]any); got["lateArrivalGraceMinutes"] != float64(0) || got["noShowAfterMinutes"] != float64(0) {
+		t.Fatalf("policy must be OFF: %s", rec.Body.String())
+	}
+	for _, bad := range []string{`"lateArrivalGraceMinutes":-1`, `"lateArrivalGraceMinutes":1441`, `"noShowAfterMinutes":45`, `"lateArrivalGraceMinutes":30,"noShowAfterMinutes":20`} {
+		wantProblem(t, e.put("/sites/WH1/dock-calendar/settings", `{`+base+`,`+bad+`}`), 422, "invalid-settings")
 	}
 }

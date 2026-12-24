@@ -83,6 +83,8 @@ type SettingsView struct {
 	SlotGranularityMinutes  int
 	ArrivalToleranceMinutes int
 	NoShowGraceMinutes      int
+	LateArrivalGraceMinutes int
+	NoShowAfterMinutes      int
 }
 
 // HoursView is one operating-hours row.

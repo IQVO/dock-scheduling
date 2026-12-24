@@ -54,7 +54,7 @@ A site has few dock doors and every carrier that loads or unloads needs one. Wit
 
 | You want to | Read |
 |---|---|
-| See the layout and the six binaries | [Architecture](/docs/overview/architecture) |
+| See the layout and the seven binaries | [Architecture](/docs/overview/architecture) |
 | Run it locally | [Quickstart](/docs/overview/quickstart) |
 | Configure it | [Configuration](/docs/operations/configuration) |
 | Deploy and operate it | [Runbook](/docs/operations/runbook), [Observability](/docs/operations/observability), [Troubleshooting](/docs/operations/troubleshooting), [Before the first release](/docs/operations/before-first-release) |

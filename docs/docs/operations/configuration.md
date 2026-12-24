@@ -7,9 +7,9 @@ description: "Every environment variable each dock-scheduling binary reads, with
 
 # Configuration
 
-Six binaries ship in one image (`/app/api`, `/app/mcp`, `/app/relay`, `/app/projector`, `/app/reports`, `/app/sweep`). Each reads its own environment; there is no config file and no in-memory or log-sink mode. A missing required variable is a boot error that names the variable, and several missing variables are reported together.
+Seven binaries ship in one image (`/app/api`, `/app/mcp`, `/app/a2a`, `/app/relay`, `/app/projector`, `/app/reports`, `/app/sweep`). Each reads its own environment; there is no config file and no in-memory or log-sink mode. A missing required variable is a boot error that names the variable, and several missing variables are reported together.
 
-Source: `cmd/api/config.go`, `cmd/mcp/config.go`, `cmd/relay/config.go`, `cmd/projector/main.go` (`loadConfig`), `cmd/reports/main.go` (`loadConfig`), `cmd/sweep/sweep.go` (`loadConfig`), `internal/config/config.go`.
+Source: `cmd/api/config.go`, `cmd/mcp/config.go`, `cmd/a2a/config.go`, `cmd/relay/config.go`, `cmd/projector/main.go` (`loadConfig`), `cmd/reports/main.go` (`loadConfig`), `cmd/sweep/sweep.go` (`loadConfig`), `internal/config/config.go`.
 
 Duration variables (`OUTBOX_RELAY_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`) accept a Go duration (`500ms`, `2s`) or plain seconds (`2`). A malformed or out-of-range value is not fatal: the binary logs a warning naming the variable and uses the default.
 
@@ -41,6 +41,21 @@ Duration variables (`OUTBOX_RELAY_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`) accept a Go
 | `MIGRATIONS_DATABASE_URL` | value of `DATABASE_URL` | no | Direct DSN for the boot migrations (the MCP binary also runs them). |
 | `KAFKA_BROKERS` | none | yes | Bootstrap servers, used by `/readyz` only. |
 | `MCP_ADDR` | `:8090` | no | Listen address of the MCP server. |
+| `SHUTDOWN_DRAIN_DELAY` | `5s` | no | Wait after `/readyz` flips to 503. |
+| `LOG_LEVEL` | `info` | no | Same values as `cmd/api`. |
+
+## cmd/a2a (A2A agent, JSON-RPC over HTTP)
+
+`cmd/a2a` (ADR 0015) starts no relay and no consumer, yet it requires `KAFKA_BROKERS` like `cmd/mcp`: its write skill enqueues outbox rows that a relay (inline in `cmd/api`, or `cmd/relay`) drains, and `/readyz` reports the broker. It serves the JSON-RPC endpoint at `/` and `/a2a` and the Agent Card at `/.well-known/agent-card.json`.
+
+| Variable | Default | Required | Meaning |
+|---|---|---|---|
+| `A2A_AGENT_URL` | none | yes | Absolute http(s) URL of the JSON-RPC endpoint, advertised on the Agent Card. The chart defaults it to the in-cluster Service DNS (`http://<release>-a2a.<namespace>.svc.cluster.local:8093/`). A missing or relative value is a boot error. |
+| `DATABASE_URL` | none | yes | Postgres DSN of the OLTP database. |
+| `MIGRATIONS_DATABASE_URL` | value of `DATABASE_URL` | no | Direct DSN for the boot migrations (this binary also runs them). |
+| `KAFKA_BROKERS` | none | yes | Bootstrap servers, used by `/readyz` only. |
+| `A2A_ADDR` | `:8093` | no | Listen address of the A2A agent. |
+| `SERVICE_VERSION` | `dev` | no | The version the Agent Card advertises; the chart sets it from the image tag. |
 | `SHUTDOWN_DRAIN_DELAY` | `5s` | no | Wait after `/readyz` flips to 503. |
 | `LOG_LEVEL` | `info` | no | Same values as `cmd/api`. |
 
@@ -102,4 +117,4 @@ The Helm chart renders `OTEL_EXPORTER_OTLP_ENDPOINT` (`otel.enabled`, default `t
 
 ## Where the values come from
 
-Helm values map one to one onto the variables above (`config.*`, `database.*`, `kafka.brokers`, `mcp.*`, `relay.*`, `analytics.*`, `sweeps.*`). See the [runbook](/docs/operations/runbook).
+Helm values map one to one onto the variables above (`config.*`, `database.*`, `kafka.brokers`, `mcp.*`, `a2a.*`, `relay.*`, `analytics.*`, `sweeps.*`). See the [runbook](/docs/operations/runbook).

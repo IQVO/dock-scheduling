@@ -15,9 +15,11 @@ import (
 	"github.com/claudioed/dock-scheduling/internal/application/outbox"
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/repository"
+	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockcalendar"
+	"github.com/claudioed/dock-scheduling/internal/domain/dockplan"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
 )
 
@@ -49,6 +51,7 @@ type state struct {
 	doors        map[string]door
 	asns         map[string]asnRow
 	cutoffs      map[string][]repository.Cutoff
+	plans        map[string]dockplan.Snapshot
 	processed    map[string]struct{}
 	idempotency  map[string]repository.IdempotencyRecord
 	published    []any
@@ -58,7 +61,7 @@ type state struct {
 func newState() state {
 	return state{
 		appointments: map[string]dockappointment.Snapshot{}, calendars: map[string]dockcalendar.Snapshot{}, carriers: map[string]carrier.Snapshot{}, zones: map[string]string{},
-		doors: map[string]door{}, asns: map[string]asnRow{}, cutoffs: map[string][]repository.Cutoff{}, processed: map[string]struct{}{},
+		doors: map[string]door{}, asns: map[string]asnRow{}, cutoffs: map[string][]repository.Cutoff{}, plans: map[string]dockplan.Snapshot{}, processed: map[string]struct{}{},
 		idempotency: map[string]repository.IdempotencyRecord{},
 	}
 }
@@ -85,6 +88,9 @@ func (s state) clone() state {
 	}
 	for k, v := range s.cutoffs {
 		c.cutoffs[k] = v
+	}
+	for k, v := range s.plans {
+		c.plans[k] = v
 	}
 	for k, v := range s.processed {
 		c.processed[k] = v
@@ -165,9 +171,10 @@ func (s *Store) render(event string, data any, err error) error {
 
 // PublishAppointmentEvents implements ports.EventPublisher.
 func (s *Store) PublishAppointmentEvents(ctx context.Context, events ...dockappointment.Event) (err error) {
+	by := initiatedByOf(usecases.InitiatorFrom(ctx))
 	s.locked(ctx, func() {
 		for _, e := range events {
-			data, derr := outbox.AppointmentFactData(e, s.glnOf)
+			data, derr := outbox.AppointmentFactData(e, s.glnOf, by)
 			if err = s.render(e.EventName(), data, derr); err != nil {
 				return
 			}
@@ -267,4 +274,14 @@ func matchesRange(r dockappointment.Snapshot, f repository.AppointmentFilter) bo
 		return false
 	}
 	return f.To.IsZero() || r.WindowStart.Before(f.To)
+}
+
+// initiatedByOf maps the initiator a unit of work carries to the wire object an
+// agent-raised appointment fact stamps (nil for REST and policies), like the
+// Postgres publisher does.
+func initiatedByOf(i usecases.Initiator) *outbox.InitiatedBy {
+	if i.IsZero() {
+		return nil
+	}
+	return &outbox.InitiatedBy{Via: string(i.Via()), ProposalID: i.ProposalID(), ApprovedBy: i.ApprovedBy(), AgentID: i.AgentID()}
 }

@@ -1,0 +1,36 @@
+# dock-scheduling 0.1.3 (v0.1.3, a1a029c) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: dock-scheduling
+  name: Dock Scheduling
+  kind: bounded-context
+  version: 0.1.3
+  description: 'Dock Scheduling — the door calendar of every site: dock appointments, closures and the
+    no-double-booking rule; publishes DockAppointment facts on warehouse.dock-scheduling.events'
+  repository: https://github.com/IQVO/dock-scheduling
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wms
+  name: WMS
+  summary: 'Warehouse Management System: what is held where, in what state, and how it gets in.'
+boundedContext:
+  id: dock-scheduling
+  name: Dock Scheduling
+  classification: Supporting
+  tier: WMS
+  purpose: 'Owns the door calendar of every site: every booked time window on every dock door, inbound
+    and outbound, from booking through arrival to door release, the no-double-booking rule, door opening
+    hours and closures, ETA-driven risk and no-shows.'
+  publishes:
+  - warehouse.dock-scheduling.analytics
+  - warehouse.dock-scheduling.events
+tags:
+- dockappointment
+- dock-calendar
+- appointment
+- door
+- sweep
+assets: system-assets.yaml
+interactions: interactions.yaml

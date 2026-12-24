@@ -48,7 +48,7 @@ Checked against the code of `origin/develop`; the checklist is a record, so re-c
 |---|-------|----------|
 | 1 | Met | `cmd/api` refuses to boot without `DATABASE_URL`, `KAFKA_BROKERS` and the four `*_CONSUMER_GROUP` variables (`cmd/api/config.go`); `TestRuntimeBinaryHasNoInMemoryAdapters` is in `internal/architecture`. |
 | 2 | Met | No `.go` file at the repo root; the godog runner is `features/features_test.go`; `TestNoGoFilesAtRepoRoot` exists. |
-| 3 | Met | The `Dockerfile` builds every `cmd/*` (six binaries) into `/app`; `ENTRYPOINT ["./api"]`, `EXPOSE 8080 8090 8091 8092 8094` covers the API, MCP, projector, reports and relay ports. |
+| 3 | Met | The `Dockerfile` builds every `cmd/*` (seven binaries) into `/app`; `ENTRYPOINT ["./api"]`, `EXPOSE 8080 8090 8091 8092 8093 8094` covers the API, MCP, projector, reports, A2A and relay ports. |
 | 4 | Met | `.dockerignore` excludes `.git`, `.github`, `*.md`, `docs/`, `charts/`, `web/`. |
 | 5 | Met | `charts/dock-scheduling/Chart.yaml`; CI has `helm-lint` and the `release` job. |
 | 6 | Met | `DATABASE_URL` is a `secretKeyRef` in every Deployment; the chart refuses to render without `database.url` or `database.existingSecret`. |

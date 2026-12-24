@@ -89,7 +89,17 @@ func (s *Service) ReportEta(ctx context.Context, cmd EtaCommand) (views.EtaResul
 // site's no-show grace has passed as NO_SHOW (NoShowSweep). Each appointment
 // commits in its own transaction, so a failure on one never blocks the rest;
 // the first failure is returned after the pass. It is naturally idempotent.
+// The same trigger then runs RunRetiredDoorPass (ADR 0017); its rehomed
+// appointments are not part of the result, only its first failure is.
 func (s *Service) RunNoShowSweep(ctx context.Context) (views.SweepResult, error) {
+	res, err := s.noShowPass(ctx)
+	if _, rerr := s.RunRetiredDoorPass(ctx); rerr != nil && err == nil {
+		err = rerr
+	}
+	return res, err
+}
+
+func (s *Service) noShowPass(ctx context.Context) (views.SweepResult, error) {
 	now := s.d.Clock.Now()
 	ids, err := s.d.Appointments.ListBookedEndedBy(ctx, now, sweepBatch)
 	if err != nil {
