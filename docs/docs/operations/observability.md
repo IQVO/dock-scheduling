@@ -2,7 +2,7 @@
 id: observability
 title: Observability
 sidebar_label: Observability
-description: "What dock-scheduling exposes for operators: Prometheus metrics, MCP tool spans, structured logs, probes, and the dashboard and alert rules registered in warehouse-infra develop (the api runs on k3s; the other components are switched off)."
+description: "What dock-scheduling exposes for operators: Prometheus metrics, OTLP traces, correlated structured logs, probes, and the dashboard and alert rules registered in warehouse-infra develop (the api runs on k3s; the other components are switched off)."
 ---
 
 # Observability
@@ -11,11 +11,11 @@ Status: **built on develop, registered in warehouse-infra develop and applied to
 
 Source: `internal/adapters/outbound/telemetry/telemetry.go`, `internal/adapters/inbound/http/*`, `internal/adapters/inbound/mcp/tools.go`, `cmd/*`.
 
-## Metrics: Prometheus, not OpenTelemetry
+## Metrics: Prometheus scrape and OTLP
 
 The telemetry adapter owns a private Prometheus registry and serves it at `GET /metrics` on `cmd/api` (`:8080`), `cmd/mcp` (`:8090`) and `cmd/reports` (`:8092`). `cmd/projector` and `cmd/relay` expose probes only, no `/metrics`.
 
-There is **no OpenTelemetry metrics or trace SDK** in the code (`go.mod` has the OTel API only). The chart renders `OTEL_EXPORTER_OTLP_ENDPOINT` into the pods when `otel.enabled` (default `true`), but nothing in the binaries reads it: do not expect OTLP output from this service.
+Every binary also pushes OTLP/gRPC metrics and traces (ADR 0019): HTTP server request duration and active requests, pgx pool statistics, Go runtime metrics, and the counters `dock_scheduling.appointment.booked`, `.rescheduled` and `.cancelled` with `outcome` (`accepted`, `rejected`, `error`) and `reason`. The Prometheus series below are unchanged.
 
 | Instrument | Type | Unit | Attributes | Meaning |
 |---|---|---|---|---|
@@ -33,11 +33,11 @@ There is no metric for outbox depth, relay lag or consumer lag: read them from t
 
 ## Spans
 
-`cmd/mcp` wraps every tool call in a span `mcp.tool <name>` through the global OTel tracer (scope `github.com/claudioed/dock-scheduling/internal/adapters/inbound/mcp`), with attributes `mcp.tool.name`, `warehouse.authority` (the tool's level, `L1` for reads, `L3` for writes) and, on writes, `idempotency.replayed`; errors are recorded and the span status set to error. No tracer provider is installed by any binary, so the global tracer is a no-op: the spans exist in code and become visible only if a provider is registered. REST handlers create no spans.
+W3C trace context (ADR 0019). HTTP server spans on every router (`/healthz` and `/readyz` excluded), the sweep's `sweep.run` and its client call, pgx query spans (no parameter values), `kafka.publish <topic>` per published message (continuing the trace of the write, stored in the outbox payload), `kafka.consume <topic>` per consumed message with its errors, `mcp.tool <name>` and `a2a.skill <id>` (an unknown id is `unknown`).
 
 ## Logs
 
-JSON via `log/slog` to stdout (`cmd/relay` and `cmd/sweep` write to stderr). `LOG_LEVEL` is `debug`, `info` (default), `warn` or `error`. There are no request logs: a request is visible in the metrics, and only failures log. Fields and messages an operator meets:
+JSON via `log/slog` to stdout in every binary, with `trace_id` and `span_id` when a span is active. `LOG_LEVEL` is `debug`, `info` (default), `warn` or `error`. Each HTTP request logs one `http request` line (method, route, status, bytes, duration, request id), probes excepted. Fields and messages an operator meets:
 
 | Message | Level | Fields | Where |
 |---|---|---|---|
@@ -75,7 +75,7 @@ Registered in `warehouse-infra` `origin/develop` by PR 193 (commit `b4b827e`). T
 | Go runtime | Goroutines; Go memory used. |
 | Logs | Live log stream, log volume by level, errors and warnings only, from Loki, queried by `app="dock-scheduling"` (the Istio containers are excluded). |
 
-The service panels of rows two and three query OpenTelemetry-style names (`http_server_request_duration_seconds`, `go_goroutine_count` or `runtime_go_*`, keyed by `service_name`), while this service exposes the private Prometheus registry described above and no OpenTelemetry SDK. Whether those panels fill in is not checked and depends on how the platform's collector relabels the scrape; the Kong and log panels do not depend on it.
+The service panels of rows two and three query OpenTelemetry-style names (`http_server_request_duration_seconds`, `go_goroutine_count` or `runtime_go_*`, keyed by `service_name`), which the OTLP export of ADR 0019 provides once deployed. Whether those panels fill in is not checked; the Kong and log panels do not depend on it.
 
 **Alert rules.** Six, in `terraform/alerting/warehouse-alert-rules.json`, all labelled `context=dock-scheduling`, each linking this site's [runbook](/docs/operations/runbook) and the dashboard:
 

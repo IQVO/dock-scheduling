@@ -106,6 +106,7 @@ func (s *Service) BookAppointment(ctx context.Context, cmd BookCommand) (views.A
 		out = toView(a)
 		return nil
 	})
+	s.countCommand(ctx, ActionBooked, err)
 	return out, err
 }
 
@@ -250,6 +251,7 @@ func (s *Service) reschedule(ctx context.Context, cmd RescheduleCommand, carrier
 		out = toView(a)
 		return nil
 	})
+	s.countCommand(ctx, ActionRescheduled, err)
 	return out, err
 }
 

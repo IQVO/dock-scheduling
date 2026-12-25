@@ -42,8 +42,8 @@ spec:
           # ADMIN_ADDR, SHUTDOWN_DRAIN_DELAY and LOG_LEVEL. It never opens
           # the OLTP database (no DATABASE_URL here) and applies its embedded
           # analytical migrations itself, so ANALYTICS_DATABASE_URL must be a
-          # DIRECT DSN. No telemetry env: the projector sets no metrics
-          # endpoint up.
+          # DIRECT DSN. Telemetry env: OTLP traces and metrics; the projector serves no
+          # /metrics endpoint.
           env:
             - name: ADMIN_ADDR
               value: {{ .Values.analytics.projector.adminAddr | quote }}
@@ -59,6 +59,16 @@ spec:
             {{- with .Values.config.shutdownDrainDelay }}
             - name: SHUTDOWN_DRAIN_DELAY
               value: {{ . | quote }}
+            {{- end }}
+            - name: ENVIRONMENT
+              value: {{ .Values.environment | quote }}
+            - name: SERVICE_VERSION
+              value: {{ .Values.image.tag | default .Chart.AppVersion | quote }}
+            {{- if .Values.otel.enabled }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ printf "%s-projector" .Values.otel.serviceName | quote }}
             {{- end }}
             - name: ANALYTICS_DATABASE_URL
               valueFrom:

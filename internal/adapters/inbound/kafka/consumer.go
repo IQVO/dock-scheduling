@@ -11,8 +11,10 @@ import (
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/dock-scheduling/internal/analytics/adherence"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
@@ -119,6 +121,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 	logger := defaultLogger(c.Logger)
 	e, err := cloudevents.Decode(value)
 	if err != nil {
+		kafkaspan.Fail(trace.SpanFromContext(ctx), err)
 		logger.WarnContext(ctx, "skipping a message that is not a valid CloudEvent", "consumer", c.Name, "topic", c.Topic, "error", sanitizeErr(err))
 		return nil
 	}

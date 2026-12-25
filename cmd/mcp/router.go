@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
@@ -28,7 +30,7 @@ import (
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
 func newRouter(mcpHandler http.Handler, readiness *inboundhttp.Readiness, metrics *telemetry.Metrics) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
+	httpobs.UseObservability(r, r, telemetry.ServiceName("dock-scheduling-mcp", nil), slog.Default())
 	if metrics != nil {
 		r.Use(observe(metrics.ObserveHTTP))
 	}

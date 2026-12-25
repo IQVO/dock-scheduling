@@ -68,6 +68,9 @@ type Row struct {
 	// RawPayload is the row's payload exactly as persisted — the value a
 	// poison row is dead-lettered with.
 	RawPayload []byte
+	// Trace is the W3C trace context of the write that enqueued the row
+	// (nil when there was none).
+	Trace map[string]string
 }
 
 // SendFailureError is the error a drain pass returns when a row's send failed: the

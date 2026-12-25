@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 
+	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -29,10 +30,26 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	}
 
 	config.MaxConns = MaxConns
+	// Query spans without parameter values (otelpgx does not record them
+	// unless asked to).
+	config.ConnConfig.Tracer = otelpgx.NewTracer()
 	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, "SET statement_timeout = '"+StatementTimeout+"'")
 		return err
 	}
 
-	return pgxpool.NewWithConfig(ctx, config)
+	return tracedPool(ctx, config)
+}
+
+// tracedPool opens the pool and reports its statistics as metrics.
+func tracedPool(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
 }

@@ -135,7 +135,7 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handle func(contex
 
 		out, err := handle(ctx, in)
 		if err != nil {
-			mapped := mapError(err)
+			mapped := mapError(ctx, err)
 			span.RecordError(mapped)
 			span.SetStatus(codes.Error, mapped.Error())
 			return nil, zero, mapped

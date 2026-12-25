@@ -1,6 +1,7 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -196,7 +197,7 @@ func detailOf(err error) string {
 // failure, still answered as a problem -- status 500, infrastructure detail
 // withheld and logged on one line -- so the calling agent always receives a
 // structured, machine-readable result.
-func problemFromError(err error) *problem {
+func problemFromError(ctx context.Context, err error) *problem {
 	var replayed *usecases.ReplayedFailure
 	if errors.As(err, &replayed) {
 		if entry, ok := entryBySlug(replayed.Slug); ok {
@@ -207,7 +208,7 @@ func problemFromError(err error) *problem {
 	if entry, ok := entryFor(err); ok {
 		return newProblem(entry.status, entry.slug, entry.title, detailOf(err))
 	}
-	slog.Error("a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
 	return newProblem(http.StatusInternalServerError, "internal-error", "An unexpected internal error occurred",
 		"the skill failed; see server logs (trace id in the response metadata)")
 }

@@ -49,16 +49,28 @@ func answer(ctx context.Context, deps Deps, ec *a2asrv.ExecutorContext) a2a.Even
 		return reply(ec, envelope{Skill: "", Problem: prob}, prob.summary())
 	}
 
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+req.Skill)
+	skill := spanSkill(req.Skill)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "a2a.skill "+skill)
 	defer span.End()
-	span.SetAttributes(attribute.String("a2a.skill", req.Skill))
+	span.SetAttributes(attribute.String("a2a.skill", skill))
 
 	dto, prob := run(ctx, deps, req)
 	if prob != nil {
+		span.RecordError(errors.New(prob.Title))
 		span.SetStatus(codes.Error, prob.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: prob}, prob.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: dto}, dto.Summary())
+}
+
+// spanSkill is the skill id a span may carry: a client chooses the id, so an
+// unknown one never reaches the span name or its attributes.
+func spanSkill(id string) string {
+	switch id {
+	case skillAppointmentOptions, skillBookOrReschedule:
+		return id
+	}
+	return "unknown"
 }
 
 // run dispatches one validated request to its skill.

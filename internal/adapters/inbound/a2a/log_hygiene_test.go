@@ -48,7 +48,7 @@ func lhAssertOneLine(t *testing.T, values []string, what string) {
 
 func TestLogHygieneUnexpectedErrorIsLoggedOnOneLine(t *testing.T) {
 	values := lhRecordLogs(t)
-	_ = problemFromError(errors.New(lhForged))
+	_ = problemFromError(context.Background(), errors.New(lhForged))
 	lhAssertOneLine(t, *values, "an unexpected A2A skill error")
 }
 

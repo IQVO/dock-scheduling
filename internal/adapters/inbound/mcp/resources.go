@@ -37,7 +37,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		v, err := d.Service.GetDockCalendar(ctx, siteID)
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(ctx, err)
 		}
 		return jsonResource(req.Params.URI, toCalendar(v))
 	})
@@ -54,7 +54,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		page, err := d.Service.ListAtRisk(ctx, siteID, 0, "")
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(ctx, err)
 		}
 		return jsonResource(req.Params.URI, toAppointmentPage(page))
 	})
@@ -71,7 +71,7 @@ func (d Deps) registerResources(server *mcp.Server) {
 		}
 		v, err := d.Service.GetAppointment(ctx, id)
 		if err != nil {
-			return nil, mapError(err)
+			return nil, mapError(ctx, err)
 		}
 		return jsonResource(req.Params.URI, toAppointment(v))
 	})

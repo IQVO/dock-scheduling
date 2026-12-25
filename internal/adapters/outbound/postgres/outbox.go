@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/dock-scheduling/internal/application/outbox"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 	"github.com/claudioed/dock-scheduling/internal/domain/carrier"
@@ -60,6 +61,10 @@ type outboxEnvelope struct {
 	AggregateID string    `json:"aggregate_id"`
 	OccurredAt  time.Time `json:"occurred_at"`
 	Data        any       `json:"data"`
+	// Trace is the W3C trace context at write time: the relay runs later, in
+	// another process, and continues the same trace from it. It is relay
+	// plumbing, never part of the published CloudEvent.
+	Trace map[string]string `json:"trace,omitempty"`
 }
 
 // PublishAppointmentEvents implements ports.EventPublisher. An appointment
@@ -133,6 +138,7 @@ func (p *OutboxPublisher) glnLookup(ctx context.Context) outbox.GLNLookup {
 }
 
 func (p *OutboxPublisher) enqueue(ctx context.Context, aggregType, aggregID string, env outboxEnvelope) error {
+	env.Trace = kafkaspan.Carrier(ctx)
 	payload, err := json.Marshal(env)
 	if err != nil {
 		return fmt.Errorf("encode outbox row for %s %s: %w", aggregType, aggregID, err)

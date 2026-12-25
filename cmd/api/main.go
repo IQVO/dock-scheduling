@@ -19,6 +19,7 @@
 //	OUTBOX_MAX_ATTEMPTS         failures before the relay excludes a row (default 20, 0 = unlimited)
 //	SHUTDOWN_DRAIN_DELAY        wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL                   debug|info|warn|error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION, ENVIRONMENT  telemetry (ADR 0019)
 //
 // GET /readyz is 200 only while Postgres answers a ping AND a Kafka broker
 // answers a topic-less metadata request (verdict cached 3s, bounded 2s);
@@ -75,6 +76,8 @@ func runWith(ctx context.Context, getenv func(string) string, onListen func(addr
 	}
 	logger := newLogger(cfg.logLevel)
 	slog.SetDefault(logger)
+	// Before any pool or client is built; deferred first, so it flushes last.
+	defer telemetry.Start(ctx, "dock-scheduling", getenv, logger)()
 
 	metrics, err := telemetry.New()
 	if err != nil {
@@ -193,5 +196,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

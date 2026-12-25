@@ -129,10 +129,11 @@ func (s *OutboxStore) claim(ctx context.Context, tx pgx.Tx, limit, maxAttempts i
 		// that envelope leaves Fact.Event empty — the row is poison and the
 		// send path dead-letters it with the raw bytes.
 		var env struct {
-			Event       string          `json:"event"`
-			AggregateID string          `json:"aggregate_id"`
-			OccurredAt  time.Time       `json:"occurred_at"`
-			Data        json.RawMessage `json:"data"`
+			Event       string            `json:"event"`
+			AggregateID string            `json:"aggregate_id"`
+			OccurredAt  time.Time         `json:"occurred_at"`
+			Data        json.RawMessage   `json:"data"`
+			Trace       map[string]string `json:"trace"`
 		}
 		if err := json.Unmarshal(row.RawPayload, &env); err == nil {
 			row.Fact.Event = env.Event
@@ -143,6 +144,7 @@ func (s *OutboxStore) claim(ctx context.Context, tx pgx.Tx, limit, maxAttempts i
 				row.Fact.AggregateID = env.AggregateID
 			}
 			row.Fact.Data = env.Data
+			row.Trace = env.Trace
 		}
 		out = append(out, row)
 	}

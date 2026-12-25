@@ -36,6 +36,9 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 )
 
 // Reader is the subset of *kafkago.Reader a consumer needs, so unit tests never
@@ -197,18 +200,26 @@ func (l *consumeLoop) run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := l.handleWithDeadLetter(ctx, policy, sleep, msg); err != nil {
-			return err
-		}
-		// Commit ONLY now. A commit that fails is retried too: the work is
-		// already durable (the processed-events claim), and if the process
-		// dies first the redelivery is skipped by that same claim.
-		if err := l.retryUntilOK(ctx, policy, sleep, "offset commit", msg, func() error {
-			return l.reader.CommitMessages(ctx, msg)
-		}); err != nil {
+		if err := l.process(ctx, policy, sleep, msg); err != nil {
 			return err
 		}
 	}
+}
+
+// process handles and commits one message inside its consumer span, so every
+// log line about it carries the producer's trace id.
+func (l *consumeLoop) process(ctx context.Context, policy RetryPolicy, sleep sleepFunc, msg kafkago.Message) error {
+	ctx, span := kafkaspan.Consume(ctx, msg)
+	defer span.End()
+	if err := l.handleWithDeadLetter(ctx, policy, sleep, msg); err != nil {
+		return err
+	}
+	// Commit ONLY now. A commit that fails is retried too: the work is
+	// already durable (the processed-events claim), and if the process
+	// dies first the redelivery is skipped by that same claim.
+	return l.retryUntilOK(ctx, policy, sleep, "offset commit", msg, func() error {
+		return l.reader.CommitMessages(ctx, msg)
+	})
 }
 
 // handleWithDeadLetter applies one message, deciding what a failure means:
@@ -234,6 +245,7 @@ func (l *consumeLoop) handleWithDeadLetter(ctx context.Context, p RetryPolicy, s
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	kafkaspan.Fail(trace.SpanFromContext(ctx), err)
 	var poison *deadLetterError
 	if l.deadLetter != nil && errors.As(err, &poison) {
 		cause := deadLetterCause(err)

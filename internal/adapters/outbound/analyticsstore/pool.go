@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/exaring/otelpgx"
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres" // the postgres:// driver
 	"github.com/golang-migrate/migrate/v4/source/iofs"
@@ -80,6 +81,7 @@ func newPool(ctx context.Context, databaseURL string, maxConns int32, statementT
 		return nil, err
 	}
 	cfg.MaxConns = maxConns
+	cfg.ConnConfig.Tracer = otelpgx.NewTracer()
 	if readOnly {
 		if cfg.ConnConfig.RuntimeParams == nil {
 			cfg.ConnConfig.RuntimeParams = map[string]string{}
@@ -90,5 +92,13 @@ func newPool(ctx context.Context, databaseURL string, maxConns int32, statementT
 		_, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = '%s'", statementTimeout))
 		return err
 	}
-	return pgxpool.NewWithConfig(ctx, cfg)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := otelpgx.RecordStats(pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return pool, nil
 }

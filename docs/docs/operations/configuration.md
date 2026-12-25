@@ -61,7 +61,7 @@ Duration variables (`OUTBOX_RELAY_INTERVAL`, `SHUTDOWN_DRAIN_DELAY`) accept a Go
 
 ## cmd/relay (stand-alone outbox relay)
 
-Optional: `cmd/api` already relays inline. It does not run migrations (the schema belongs to the API's boot) and does not read `LOG_LEVEL` (JSON logs to stderr at the default level).
+Optional: `cmd/api` already relays inline. It does not run migrations (the schema belongs to the API's boot). It reads `LOG_LEVEL` and the telemetry variables below.
 
 | Variable | Default | Required | Meaning |
 |---|---|---|---|
@@ -111,9 +111,17 @@ A one-shot process: it POSTs `SWEEP_URL` with a fresh `Idempotency-Key`, retries
 
 Retryable outcomes: transport error, timeout, HTTP 429 and 5xx. Any other non-2xx status stops the sweep at once. Defaults give a worst case of 4 x 15 s + 3 x 8 s = 84 s, inside the chart's `activeDeadlineSeconds: 120`.
 
-## Variables the chart renders that no binary reads
+## Telemetry (every binary)
 
-The Helm chart renders `OTEL_EXPORTER_OTLP_ENDPOINT` (`otel.enabled`, default `true`) and carries an `environment` value, but no Go code in this repository reads them: the telemetry adapter is Prometheus only (see [Observability](/docs/operations/observability)). They are harmless and listed here so nobody hunts for them in the code.
+Defaults apply when unset; export is non-blocking, so a missing collector costs telemetry only (ADR 0019).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `localhost:4317` | OTLP/gRPC collector; the chart sets it when `otel.enabled`. |
+| `OTEL_SERVICE_NAME` | `dock-scheduling[-<component>]` | Service name; the chart derives it from `otel.serviceName`. |
+| `SERVICE_VERSION` | `dev` | `service.version`; the image tag in the chart. |
+| `ENVIRONMENT` | `local` | `deployment.environment.name`. |
+| `OTEL_TRACES_SAMPLER` | SDK default | Standard sampler selection. |
 
 ## Where the values come from
 

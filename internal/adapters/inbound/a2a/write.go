@@ -199,7 +199,7 @@ func (d Deps) bookOrReschedule(ctx context.Context, raw json.RawMessage) (appoin
 		out, err = d.reschedule(ctx, args.reschedule)
 	}
 	if err != nil {
-		return appointmentChange{}, problemFromError(err)
+		return appointmentChange{}, problemFromError(ctx, err)
 	}
 	return out, nil
 }

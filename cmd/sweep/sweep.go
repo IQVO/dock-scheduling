@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 )
 
 // Exit codes of the sweep entrypoint. Any non-zero code fails the Job, so a
@@ -146,6 +149,9 @@ type runner struct {
 	client *http.Client
 	logger *slog.Logger
 	sleep  sleepFunc
+	// flush exports the buffered telemetry; it runs before the sidecar quits,
+	// which would cut the export. Nil flushes nothing.
+	flush func()
 }
 
 // runMain is the whole entrypoint: load the config, trigger the sweep with
@@ -154,13 +160,20 @@ type runner struct {
 // code.
 func (r runner) runMain(ctx context.Context, lookup lookupFunc) int {
 	cfg, err := loadConfig(lookup)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "sweep.run")
 	code := exitOK
 	if err != nil {
 		r.logger.ErrorContext(ctx, "sweep: invalid configuration", "error", err)
 		code = exitConfig
+		span.SetStatus(codes.Error, "invalid configuration")
 	} else if err := r.trigger(ctx, cfg); err != nil {
 		r.logger.ErrorContext(ctx, "sweep: failed; exiting non-zero so the Job fails fast", "url", cfg.URL, "error", err)
 		code = exitFailed
+		span.SetStatus(codes.Error, "the sweep failed")
+	}
+	span.End()
+	if r.flush != nil {
+		r.flush()
 	}
 	r.quitSidecar(ctx, cfg.QuitURL)
 	return code
