@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	outboundkafka "github.com/claudioed/dock-scheduling/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/dock-scheduling/internal/adapters/outbound/outbox"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/postgres"
@@ -49,7 +51,7 @@ func realMain() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Getenv, logger); err != nil {
-		logger.Error("dock-scheduling relay stopped", "error", err)
+		logger.Error("dock-scheduling relay stopped", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0
@@ -79,7 +81,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	}
 	defer func() {
 		if err := probe.close(); err != nil {
-			logger.Warn("relay admin server did not drain", "error", err)
+			logger.Warn("relay admin server did not drain", "error", errdesc.Safe(err))
 		}
 	}()
 
@@ -123,7 +125,7 @@ func closeSinkBounded(logger *slog.Logger, sink *outboundkafka.RelaySink) {
 	select {
 	case err := <-done:
 		if err != nil {
-			logger.Error("kafka relay sink close failed", "error", err)
+			logger.Error("kafka relay sink close failed", "error", errdesc.Safe(err))
 		}
 	case <-time.After(sinkCloseTimeout):
 		logger.Warn("kafka relay sink close timed out; writer left to GC", "timeout", sinkCloseTimeout.String())

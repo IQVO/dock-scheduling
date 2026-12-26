@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"os"
 	"time"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 )
 
 // FlushTimeout bounds the flush of buffered spans and metrics at shutdown.
@@ -18,14 +20,14 @@ const FlushTimeout = 5 * time.Second
 func Start(ctx context.Context, defaultName string, getenv func(string) string, logger *slog.Logger) func() {
 	shutdown, err := Setup(ctx, ServiceName(defaultName, getenv), getenv("SERVICE_VERSION"), getenv(endpointEnvVar))
 	if err != nil {
-		logger.WarnContext(ctx, "telemetry is disabled", "error", err)
+		logger.WarnContext(ctx, "telemetry is disabled", "error", errdesc.Safe(err))
 		return func() {}
 	}
 	return func() {
 		flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), FlushTimeout)
 		defer cancel()
 		if err := shutdown(flushCtx); err != nil {
-			logger.DebugContext(flushCtx, "telemetry flush failed", "error", err)
+			logger.DebugContext(flushCtx, "telemetry flush failed", "error", errdesc.Safe(err))
 		}
 	}
 }

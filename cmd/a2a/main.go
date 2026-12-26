@@ -44,6 +44,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	inbounda2a "github.com/claudioed/dock-scheduling/internal/adapters/inbound/a2a"
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
@@ -57,7 +59,7 @@ func main() { os.Exit(realMain()) }
 // realMain is main with a return code, so deferred cleanups run before the exit.
 func realMain() int {
 	if err := run(context.Background()); err != nil {
-		newLogger("info").Error("dock-scheduling a2a exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling a2a exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0

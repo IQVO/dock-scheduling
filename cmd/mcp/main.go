@@ -41,6 +41,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	inboundmcp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/mcp"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
@@ -54,7 +56,7 @@ func main() { os.Exit(realMain()) }
 // realMain is main with a return code, so deferred cleanups run before the exit.
 func realMain() int {
 	if err := run(context.Background()); err != nil {
-		newLogger("info").Error("dock-scheduling mcp exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling mcp exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0

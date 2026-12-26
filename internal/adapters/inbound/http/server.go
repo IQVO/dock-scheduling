@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 )
@@ -158,7 +160,7 @@ func recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if p := recover(); p != nil && p != http.ErrAbortHandler {
-				slog.ErrorContext(r.Context(), "handler panicked", "panic", logReplacer.Replace(fmt.Sprint(p)), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
+				slog.ErrorContext(r.Context(), "handler panicked", "panic", logReplacer.Replace(panicText(p)), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
 				writeProblem(w, r, internalProblem, "an unexpected error occurred")
 			}
 		}()
@@ -180,4 +182,13 @@ func loggerOr(l *slog.Logger) *slog.Logger {
 		return slog.Default()
 	}
 	return l
+}
+
+// panicText is a recovered value's text for the log; an error value goes
+// through errdesc.Safe so it cannot quote database values or query strings.
+func panicText(v any) string {
+	if err, ok := v.(error); ok {
+		return errdesc.Safe(err)
+	}
+	return fmt.Sprint(v)
 }
