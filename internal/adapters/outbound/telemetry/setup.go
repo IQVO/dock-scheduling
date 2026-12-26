@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	"github.com/go-logr/logr"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
 	"go.opentelemetry.io/otel"
@@ -104,7 +106,7 @@ func Setup(ctx context.Context, serviceName, serviceVersion, otlpEndpoint string
 	// local runs; log them at Debug so they are available when hunting a
 	// pipeline problem without spamming a normal info-level log stream.
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
-		slog.Debug("opentelemetry error", "error", err)
+		slog.Debug("opentelemetry error", "error", errdesc.Safe(err))
 	}))
 
 	// Goroutines, GC pauses, heap — the OTel-native replacement for

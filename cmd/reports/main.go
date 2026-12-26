@@ -31,6 +31,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
@@ -75,7 +77,7 @@ func main() { os.Exit(realMain()) }
 
 func realMain() int {
 	if err := run(context.Background(), os.Getenv, nil); err != nil {
-		newLogger("info").Error("dock-scheduling reports exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling reports exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0

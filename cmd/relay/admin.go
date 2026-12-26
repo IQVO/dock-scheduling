@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 )
 
 const (
@@ -43,7 +45,7 @@ func startAdmin(addr string, logger *slog.Logger) (*admin, error) {
 	a := &admin{srv: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}, ln: ln}
 	go func() {
 		if err := a.srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("relay admin server stopped", "error", err)
+			logger.Error("relay admin server stopped", "error", errdesc.Safe(err))
 		}
 	}()
 	return a, nil

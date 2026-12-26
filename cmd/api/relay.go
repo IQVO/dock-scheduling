@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	outboundkafka "github.com/claudioed/dock-scheduling/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/dock-scheduling/internal/adapters/outbound/outbox"
 )
@@ -79,7 +81,7 @@ func (w *worker) await(logger *slog.Logger) {
 	select {
 	case err := <-closed:
 		if err != nil {
-			logger.Error("kafka relay sink close failed", "error", err)
+			logger.Error("kafka relay sink close failed", "error", errdesc.Safe(err))
 		}
 	case <-time.After(sinkCloseTimeout):
 		logger.Warn("kafka relay sink close timed out; writer left to GC", "timeout", sinkCloseTimeout.String())

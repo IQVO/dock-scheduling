@@ -40,6 +40,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
@@ -105,7 +107,7 @@ func main() { os.Exit(realMain()) }
 
 func realMain() int {
 	if err := run(context.Background(), os.Getenv, nil); err != nil {
-		newLogger("info").Error("dock-scheduling projector exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling projector exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0
