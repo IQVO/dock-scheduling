@@ -17,6 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/claudioed/dock-scheduling/analytics"
+
+	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/pgtrace"
 )
 
 // EnvDatabaseURL names the analytical database. It is a DIRECT DSN (the
@@ -81,7 +83,7 @@ func newPool(ctx context.Context, databaseURL string, maxConns int32, statementT
 		return nil, err
 	}
 	cfg.MaxConns = maxConns
-	cfg.ConnConfig.Tracer = otelpgx.NewTracer()
+	cfg.ConnConfig.Tracer = pgtrace.New()
 	if readOnly {
 		if cfg.ConnConfig.RuntimeParams == nil {
 			cfg.ConnConfig.RuntimeParams = map[string]string{}

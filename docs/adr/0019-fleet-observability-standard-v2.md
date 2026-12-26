@@ -34,3 +34,5 @@ installed, so nothing was traced and no log line could be joined to a request. T
 - The counters count at the use case's return. A commit that fails in an outer unit of work (idempotency) after that is still
   counted as accepted.
 - A message retried for a long time keeps its consumer span open until it is handled.
+- Error text never reaches telemetry with its values: query spans keep only the SQLSTATE (`outbound/pgtrace`), consumer logs,
+  spans and dead-letter headers use `application/errdesc`, and an MCP tool span records the problem slug only.

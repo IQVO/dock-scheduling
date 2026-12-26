@@ -150,7 +150,7 @@ func typed[T any](logger *slog.Logger, fn func(ctx context.Context, e ce.Event, 
 	logger = defaultLogger(logger)
 	return func(ctx context.Context, e ce.Event) error {
 		var d T
-		if err := e.DataAs(&d); err != nil {
+		if err := cloudevents.DataAs(e, &d); err != nil {
 			return &deadLetterError{cause: invalidf("payload of %s does not decode: %v", e.Type(), err)}
 		}
 		if err := fn(ctx, e, d); err != nil {
@@ -214,7 +214,7 @@ func when(e ce.Event, field, value string) (time.Time, error) {
 	}
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return time.Time{}, invalidf("%s of %s is not an RFC3339 time: %v", field, e.Type(), err)
+		return time.Time{}, invalidf("%s of %s is not an RFC3339 time", field, e.Type())
 	}
 	return t.UTC(), nil
 }

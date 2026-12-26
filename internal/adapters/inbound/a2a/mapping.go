@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 	"github.com/claudioed/dock-scheduling/internal/application/views"
@@ -208,7 +210,7 @@ func problemFromError(ctx context.Context, err error) *problem {
 	if entry, ok := entryFor(err); ok {
 		return newProblem(entry.status, entry.slug, entry.title, detailOf(err))
 	}
-	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return newProblem(http.StatusInternalServerError, "internal-error", "An unexpected internal error occurred",
 		"the skill failed; see server logs (trace id in the response metadata)")
 }

@@ -7,6 +7,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -60,7 +62,7 @@ func Consume(ctx context.Context, msg kafkago.Message) (context.Context, trace.S
 // Fail records err on span. CR and LF are stripped: the text can carry values
 // of an external event.
 func Fail(span trace.Span, err error) {
-	text := strings.NewReplacer("\r", "", "\n", "").Replace(err.Error())
+	text := strings.NewReplacer("\r", "", "\n", "").Replace(errdesc.Safe(err))
 	span.AddEvent("exception", trace.WithAttributes(semconv.ExceptionMessage(text)))
 	span.SetStatus(codes.Error, text)
 }

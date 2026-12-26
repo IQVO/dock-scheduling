@@ -2,6 +2,8 @@ package mcp
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel"
@@ -136,8 +138,10 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handle func(contex
 		out, err := handle(ctx, in)
 		if err != nil {
 			mapped := mapError(ctx, err)
-			span.RecordError(mapped)
-			span.SetStatus(codes.Error, mapped.Error())
+			// The slug only: the detail quotes the caller's arguments.
+			slug, _, _ := strings.Cut(mapped.Error(), ":")
+			span.RecordError(errors.New(slug))
+			span.SetStatus(codes.Error, slug)
 			return nil, zero, mapped
 		}
 		return nil, out, nil

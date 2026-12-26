@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	kafkago "github.com/segmentio/kafka-go"
 	"go.opentelemetry.io/otel/trace"
 
@@ -168,7 +170,7 @@ func (s *RelaySink) deadLetter(ctx context.Context, row outbox.Row, cause error)
 		DataSchema: "",
 		Headers: []outbox.Header{
 			{Key: "content-type", Value: "application/json"},
-			{Key: "x-dlq-error", Value: cause.Error()},
+			{Key: "x-dlq-error", Value: errdesc.Safe(cause)},
 			{Key: "x-dlq-outbox-row", Value: strconv.FormatInt(row.ID, 10)},
 			{Key: "x-dlq-aggregate", Value: row.Fact.AggregateID},
 			{Key: "x-dlq-failed-at", Value: time.Now().UTC().Format(time.RFC3339)},
