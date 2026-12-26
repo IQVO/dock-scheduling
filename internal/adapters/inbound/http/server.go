@@ -13,6 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
 )
@@ -41,6 +44,11 @@ type Server struct {
 	// Metrics backs GET /metrics (a Prometheus handler built by cmd/); nil
 	// leaves the route unregistered.
 	Metrics http.Handler
+	// ServiceName names the server spans and HTTP metrics ("dock-scheduling"
+	// when empty); Logger writes the request log (slog.Default when nil).
+	ServiceName string
+	Logger      *slog.Logger
+
 	// Observe is told about every finished request (route pattern, never the
 	// raw path, so labels stay bounded); nil observes nothing.
 	Observe func(method, route string, status int, took time.Duration)
@@ -49,6 +57,7 @@ type Server struct {
 // NewRouter builds the chi router for every route of apis/openapi.yaml.
 func NewRouter(s *Server) http.Handler {
 	r := chi.NewRouter()
+	httpobs.UseObservability(r, r, orDefault(s.ServiceName, "dock-scheduling"), loggerOr(s.Logger))
 	r.Use(s.observe)
 	r.Use(recoverPanic)
 	// A NUL (U+0000) in the path, the query or a body is a uniform client
@@ -151,10 +160,35 @@ func recoverPanic(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if p := recover(); p != nil && p != http.ErrAbortHandler {
-				slog.ErrorContext(r.Context(), "handler panicked", "panic", logReplacer.Replace(fmt.Sprint(p)), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
+				slog.ErrorContext(r.Context(), "handler panicked", "panic", logReplacer.Replace(panicText(p)), "method", logReplacer.Replace(r.Method), "path", logReplacer.Replace(r.URL.Path))
 				writeProblem(w, r, internalProblem, "an unexpected error occurred")
 			}
 		}()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// orDefault is v, or fallback when v is empty.
+func orDefault(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+	return v
+}
+
+// loggerOr is l, or the process logger when l is nil.
+func loggerOr(l *slog.Logger) *slog.Logger {
+	if l == nil {
+		return slog.Default()
+	}
+	return l
+}
+
+// panicText is a recovered value's text for the log; an error value goes
+// through errdesc.Safe so it cannot quote database values or query strings.
+func panicText(v any) string {
+	if err, ok := v.(error); ok {
+		return errdesc.Safe(err)
+	}
+	return fmt.Sprint(v)
 }

@@ -10,6 +10,11 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 )
 
 // Exit codes of the sweep entrypoint. Any non-zero code fails the Job, so a
@@ -32,8 +37,8 @@ const (
 	defaultMaxBackoff     = 8 * time.Second
 	defaultQuitURL        = "http://127.0.0.1:15020/quitquitquit"
 	quitTimeout           = 2 * time.Second
-	// maxBodyLog bounds how much of a response body is read for the log.
-	maxBodyLog = 512
+	// maxBodyDrain bounds how much of a response body is read for the log.
+	maxBodyDrain = 512
 )
 
 var (
@@ -146,6 +151,9 @@ type runner struct {
 	client *http.Client
 	logger *slog.Logger
 	sleep  sleepFunc
+	// flush exports the buffered telemetry; it runs before the sidecar quits,
+	// which would cut the export. Nil flushes nothing.
+	flush func()
 }
 
 // runMain is the whole entrypoint: load the config, trigger the sweep with
@@ -154,13 +162,20 @@ type runner struct {
 // code.
 func (r runner) runMain(ctx context.Context, lookup lookupFunc) int {
 	cfg, err := loadConfig(lookup)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "sweep.run")
 	code := exitOK
 	if err != nil {
-		r.logger.ErrorContext(ctx, "sweep: invalid configuration", "error", err)
+		r.logger.ErrorContext(ctx, "sweep: invalid configuration", "error", errdesc.Safe(err))
 		code = exitConfig
+		span.SetStatus(codes.Error, "invalid configuration")
 	} else if err := r.trigger(ctx, cfg); err != nil {
-		r.logger.ErrorContext(ctx, "sweep: failed; exiting non-zero so the Job fails fast", "url", cfg.URL, "error", err)
+		r.logger.ErrorContext(ctx, "sweep: failed; exiting non-zero so the Job fails fast", "url", cfg.URL, "error", errdesc.Safe(err))
 		code = exitFailed
+		span.SetStatus(codes.Error, "the sweep failed")
+	}
+	span.End()
+	if r.flush != nil {
+		r.flush()
 	}
 	r.quitSidecar(ctx, cfg.QuitURL)
 	return code
@@ -217,8 +232,10 @@ func (r runner) attempt(ctx context.Context, cfg config, key string) error {
 		return fmt.Errorf("%w: %w", errRetryable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBodyLog))
-	return classifyStatus(resp.StatusCode, body)
+	// The body is drained so the connection can be reused, and discarded: the
+	// error is logged, and an upstream body can quote data.
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBodyDrain))
+	return classifyStatus(resp.StatusCode)
 }
 
 // newIdempotencyKey returns a random RFC 4122 version-4 UUID: 36 printable
@@ -234,14 +251,14 @@ func newIdempotencyKey() (string, error) {
 }
 
 // classifyStatus maps an HTTP status to the attempt outcome.
-func classifyStatus(status int, body []byte) error {
+func classifyStatus(status int) error {
 	if status >= 200 && status < 300 {
 		return nil
 	}
 	if status == http.StatusTooManyRequests || status >= 500 {
-		return fmt.Errorf("%w: HTTP %d: %s", errRetryable, status, body)
+		return fmt.Errorf("%w: HTTP %d", errRetryable, status)
 	}
-	return fmt.Errorf("%w: HTTP %d: %s", errRejected, status, body)
+	return fmt.Errorf("%w: HTTP %d", errRejected, status)
 }
 
 // quitSidecar asks the Istio sidecar to exit (best effort, bounded by
@@ -256,12 +273,12 @@ func (r runner) quitSidecar(ctx context.Context, url string) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, http.NoBody)
 	if err != nil {
-		r.logger.WarnContext(ctx, "sweep: invalid sidecar quit URL", "url", url, "error", err)
+		r.logger.WarnContext(ctx, "sweep: invalid sidecar quit URL", "url", url, "error", errdesc.Safe(err))
 		return
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		r.logger.DebugContext(ctx, "sweep: sidecar quit not delivered (no sidecar?)", "url", url, "error", err)
+		r.logger.DebugContext(ctx, "sweep: sidecar quit not delivered (no sidecar?)", "url", url, "error", errdesc.Safe(err))
 		return
 	}
 	_ = resp.Body.Close()

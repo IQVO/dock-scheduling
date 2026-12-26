@@ -23,6 +23,7 @@
 //	KAFKA_BROKERS               comma-separated brokers (REQUIRED: /readyz, and the relay that drains this binary's outbox rows)
 //	SHUTDOWN_DRAIN_DELAY        wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL                   debug|info|warn|error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION, ENVIRONMENT  telemetry (ADR 0019)
 //
 // GET /readyz is 200 only while Postgres answers a ping AND a Kafka broker
 // answers a topic-less metadata request; /healthz is liveness only; /metrics is
@@ -43,6 +44,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	inbounda2a "github.com/claudioed/dock-scheduling/internal/adapters/inbound/a2a"
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
@@ -56,7 +59,7 @@ func main() { os.Exit(realMain()) }
 // realMain is main with a return code, so deferred cleanups run before the exit.
 func realMain() int {
 	if err := run(context.Background()); err != nil {
-		newLogger("info").Error("dock-scheduling a2a exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling a2a exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0
@@ -77,6 +80,8 @@ func runWith(ctx context.Context, getenv func(string) string, onListen func(addr
 	}
 	logger := newLogger(cfg.logLevel)
 	slog.SetDefault(logger)
+	// Before any pool or client is built; deferred first, so it flushes last.
+	defer telemetry.Start(ctx, "dock-scheduling-a2a", getenv, logger)()
 
 	metrics, err := telemetry.New()
 	if err != nil {
@@ -153,7 +158,7 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }
 
 // serviceVersion is the version the Agent Card advertises: SERVICE_VERSION is

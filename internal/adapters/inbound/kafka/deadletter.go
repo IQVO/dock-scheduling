@@ -6,7 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
+
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 )
 
 // DLQSuffix is appended to the consumed topic for its dead letter topic
@@ -62,9 +66,12 @@ func (w *dlqWriter) WriteDeadLetter(ctx context.Context, sourceTopic string, msg
 	out := kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: append([]kafkago.Header{}, msg.Headers...)}
 	out.Headers = append(out.Headers,
 		kafkago.Header{Key: dlqHeaderSourceTopic, Value: []byte(sourceTopic)},
-		kafkago.Header{Key: dlqHeaderCause, Value: []byte(cause.Error())},
+		kafkago.Header{Key: dlqHeaderCause, Value: []byte(errdesc.Safe(cause))},
 	)
+	span := kafkaspan.Produce(ctx, w.topic, &out)
+	defer span.End()
 	if err := w.writer.WriteMessages(ctx, out); err != nil {
+		kafkaspan.Fail(span, err)
 		return fmt.Errorf("write dead letter to %s: %w", w.topic, err)
 	}
 	return nil

@@ -166,6 +166,21 @@ type Metrics struct {
 	mu       sync.Mutex
 	ignored  map[string]int
 	implicit int
+	commands []string
+}
+
+// AppointmentCommand implements ports.Metrics.
+func (m *Metrics) AppointmentCommand(_ context.Context, action, outcome, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.commands = append(m.commands, action+"/"+outcome+"/"+reason)
+}
+
+// Commands returns every counted command as action/outcome/reason.
+func (m *Metrics) Commands() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.commands...)
 }
 
 // IgnoredFact implements ports.Metrics.

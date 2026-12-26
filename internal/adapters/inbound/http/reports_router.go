@@ -1,9 +1,11 @@
 package http
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
@@ -25,6 +27,10 @@ type ReportsServer struct {
 	Readiness *Readiness
 	// Metrics backs GET /metrics; nil leaves the route unregistered.
 	Metrics http.Handler
+	// ServiceName names the server spans and HTTP metrics
+	// ("dock-scheduling-reports" when empty).
+	ServiceName string
+
 	// Observe is told about every finished request (route pattern); nil
 	// observes nothing.
 	Observe func(method, route string, status int, took time.Duration)
@@ -36,6 +42,7 @@ type ReportsServer struct {
 func NewReportsRouter(rs *ReportsServer) http.Handler {
 	base := &Server{Adherence: rs.Adherence, Readiness: rs.Readiness, Metrics: rs.Metrics, Observe: rs.Observe}
 	r := chi.NewRouter()
+	httpobs.UseObservability(r, r, orDefault(rs.ServiceName, "dock-scheduling-reports"), slog.Default())
 	r.Use(base.observe)
 	r.Use(recoverPanic)
 	r.Use(rejectNUL)

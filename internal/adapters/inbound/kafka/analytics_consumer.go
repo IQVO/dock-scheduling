@@ -74,7 +74,7 @@ func AnalyticsHandlers(p adherence.Projection, logger *slog.Logger) map[string]H
 func analyticsHandler(kind adherence.Kind, p adherence.Projection, logger *slog.Logger) HandlerFunc {
 	return func(ctx context.Context, e ce.Event) error {
 		var d analyticsData
-		if err := e.DataAs(&d); err != nil {
+		if err := cloudevents.DataAs(e, &d); err != nil {
 			return &deadLetterError{cause: invalidf("payload of %s does not decode: %v", e.Type(), err)}
 		}
 		event, err := toAdherenceEvent(kind, e, d)
@@ -98,7 +98,7 @@ func analyticsHandler(kind adherence.Kind, p adherence.Projection, logger *slog.
 // bytes can never pass).
 func toAdherenceEvent(kind adherence.Kind, e ce.Event, d analyticsData) (adherence.Event, error) {
 	if d.AppointmentID != e.Subject() {
-		return adherence.Event{}, invalidf("%s %s: appointment_id %q does not match subject %q", kind, e.ID(), d.AppointmentID, e.Subject())
+		return adherence.Event{}, invalidf("%s %s: appointment_id does not match subject", kind, e.ID())
 	}
 	out := adherence.Event{
 		Kind: kind, EventID: e.ID(), At: e.Time().UTC(), AppointmentID: d.AppointmentID, SiteID: d.SiteID,

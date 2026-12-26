@@ -179,12 +179,14 @@ kafka:
   brokers: ""
 
 # OpenTelemetry traces + metrics, pushed over OTLP/gRPC to a Collector (read
-# by the otel SDK of cmd/api, cmd/mcp and cmd/reports). Export is
+# by every binary, the sweep CronJob included). Export is
 # non-blocking, so a Collector that is down costs telemetry and nothing else;
 # otel.enabled=false skips the env entirely.
 otel:
   enabled: true
   endpoint: "otel-collector.observability.svc.cluster.local:4317"
+  # Service name of the api; the other components are <serviceName>-<component>.
+  serviceName: "dock-scheduling"
 
 # Extra env vars appended to the api container as a raw list.
 extraEnv: []

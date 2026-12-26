@@ -15,6 +15,7 @@
 //	SWEEP_MAX_ATTEMPTS     attempts before giving up (default 4)
 //	SWEEP_RETRY_BACKOFF    first backoff, doubled per attempt (default 1s)
 //	SWEEP_MAX_BACKOFF      backoff cap (default 8s)
+//	LOG_LEVEL, OTEL_*      logging and telemetry (the run is one "sweep.run" trace)
 //	SIDECAR_QUIT_URL       Istio quit endpoint (default
 //	                       http://127.0.0.1:15020/quitquitquit; empty disables)
 package main
@@ -24,10 +25,15 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+
+	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	r := runner{client: &http.Client{}, logger: logger, sleep: sleepCtx}
-	os.Exit(r.runMain(context.Background(), os.LookupEnv))
+	ctx := context.Background()
+	logger := newLogger(os.Getenv("LOG_LEVEL"))
+	slog.SetDefault(logger)
+	flush := telemetry.Start(ctx, "dock-scheduling-sweep", os.Getenv, logger)
+	r := runner{client: &http.Client{Transport: tracedTransport(http.DefaultTransport)}, logger: logger, sleep: sleepCtx, flush: flush}
+	os.Exit(r.runMain(ctx, os.LookupEnv))
 }

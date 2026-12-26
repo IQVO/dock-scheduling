@@ -78,8 +78,9 @@ func buildServer(ad adapters, svc *usecases.Service, readiness *inboundhttp.Read
 		Now:         ad.deps.Clock.Now,
 		// No Adherence: the reports read the analytical database and are
 		// served by cmd/reports (ADR 0006), not by this router.
-		Readiness: readiness,
-		Metrics:   metrics.Handler(),
-		Observe:   metrics.ObserveHTTP,
+		Readiness:   readiness,
+		Metrics:     metrics.Handler(),
+		Observe:     metrics.ObserveHTTP,
+		ServiceName: telemetry.ServiceName("dock-scheduling", nil),
 	}
 }

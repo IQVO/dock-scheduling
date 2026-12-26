@@ -11,6 +11,7 @@
 //	HTTP_ADDR               listen address (default :8092)
 //	SHUTDOWN_DRAIN_DELAY    wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL               debug|info|warn|error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION, ENVIRONMENT  telemetry (ADR 0019)
 //
 // GET /readyz is 200 only while the analytical database answers a ping
 // (cached 3s, bounded 2s); /healthz is liveness only. Shutdown order: /readyz
@@ -29,6 +30,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 
 	inboundhttp "github.com/claudioed/dock-scheduling/internal/adapters/inbound/http"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/analyticsstore"
@@ -74,7 +77,7 @@ func main() { os.Exit(realMain()) }
 
 func realMain() int {
 	if err := run(context.Background(), os.Getenv, nil); err != nil {
-		newLogger("info").Error("dock-scheduling reports exited with error", "error", err)
+		newLogger("info").Error("dock-scheduling reports exited with error", "error", errdesc.Safe(err))
 		return 1
 	}
 	return 0
@@ -90,6 +93,8 @@ func run(ctx context.Context, getenv func(string) string, onListen func(addr str
 	}
 	logger := newLogger(cfg.logLevel)
 	slog.SetDefault(logger)
+	// Before any pool or client is built; deferred first, so it flushes last.
+	defer telemetry.Start(ctx, "dock-scheduling-reports", getenv, logger)()
 
 	metrics, err := telemetry.New()
 	if err != nil {
@@ -111,6 +116,7 @@ func run(ctx context.Context, getenv func(string) string, onListen func(addr str
 	srv := &http.Server{
 		Handler: inboundhttp.NewReportsRouter(&inboundhttp.ReportsServer{
 			Adherence: reader, Freshness: reader, Readiness: readiness, Metrics: metrics.Handler(), Observe: metrics.ObserveHTTP,
+			ServiceName: telemetry.ServiceName("dock-scheduling-reports", getenv),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -161,5 +167,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

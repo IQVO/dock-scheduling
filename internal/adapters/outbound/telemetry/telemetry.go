@@ -11,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.opentelemetry.io/otel/metric"
 
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 )
@@ -23,6 +24,7 @@ type Metrics struct {
 	durations  *prometheus.HistogramVec
 	ignored    *prometheus.CounterVec
 	implicitly prometheus.Counter
+	commands   map[string]metric.Int64Counter
 }
 
 var _ ports.Metrics = (*Metrics)(nil)
@@ -45,6 +47,11 @@ func New() (*Metrics, error) {
 			Name: "dock_scheduling_implicit_arrivals_total", Help: "Door releases applied to a BOOKED appointment (arrival implied).",
 		}),
 	}
+	commands, err := commandCounters()
+	if err != nil {
+		return nil, err
+	}
+	m.commands = commands
 	for _, c := range []prometheus.Collector{
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 		m.requests, m.durations, m.ignored, m.implicitly,

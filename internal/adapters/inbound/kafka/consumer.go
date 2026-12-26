@@ -11,8 +11,10 @@ import (
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/dock-scheduling/internal/analytics/adherence"
 	"github.com/claudioed/dock-scheduling/internal/domain/dockappointment"
 	"github.com/claudioed/dock-scheduling/internal/domain/shared"
@@ -119,6 +121,7 @@ func (c *Consumer) HandleMessage(ctx context.Context, value []byte) error {
 	logger := defaultLogger(c.Logger)
 	e, err := cloudevents.Decode(value)
 	if err != nil {
+		kafkaspan.Fail(trace.SpanFromContext(ctx), err)
 		logger.WarnContext(ctx, "skipping a message that is not a valid CloudEvent", "consumer", c.Name, "topic", c.Topic, "error", sanitizeErr(err))
 		return nil
 	}
@@ -147,7 +150,7 @@ func typed[T any](logger *slog.Logger, fn func(ctx context.Context, e ce.Event, 
 	logger = defaultLogger(logger)
 	return func(ctx context.Context, e ce.Event) error {
 		var d T
-		if err := e.DataAs(&d); err != nil {
+		if err := cloudevents.DataAs(e, &d); err != nil {
 			return &deadLetterError{cause: invalidf("payload of %s does not decode: %v", e.Type(), err)}
 		}
 		if err := fn(ctx, e, d); err != nil {
@@ -211,7 +214,7 @@ func when(e ce.Event, field, value string) (time.Time, error) {
 	}
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {
-		return time.Time{}, invalidf("%s of %s is not an RFC3339 time: %v", field, e.Type(), err)
+		return time.Time{}, invalidf("%s of %s is not an RFC3339 time", field, e.Type())
 	}
 	return t.UTC(), nil
 }

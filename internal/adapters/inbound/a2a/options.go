@@ -67,7 +67,8 @@ func parseOptionsArgs(raw json.RawMessage) (optionsRequest, *problem) {
 	}
 	req, err := args.request()
 	if err != nil {
-		return optionsRequest{}, problemFromError(err)
+		// Always a catalogued argument problem: nothing is logged.
+		return optionsRequest{}, problemFromError(context.Background(), err)
 	}
 	return req, nil
 }
@@ -114,7 +115,7 @@ func (d Deps) appointmentOptions(ctx context.Context, raw json.RawMessage) (appo
 	}
 	out, err := d.readOptions(ctx, req)
 	if err != nil {
-		return appointmentOptions{}, problemFromError(err)
+		return appointmentOptions{}, problemFromError(ctx, err)
 	}
 	return out, nil
 }
