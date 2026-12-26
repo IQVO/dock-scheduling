@@ -20,7 +20,8 @@ type sqlStater interface {
 
 // Safe returns err's text with every value-quoting cause in its chain
 // (Postgres, JSON, time and number parsing, request URL query and userinfo)
-// replaced by a description of its kind. The wrapping context is kept.
+// replaced by a description of its kind and line breaks removed. The wrapping
+// context is kept.
 // It returns "" for a nil error.
 func Safe(err error) string {
 	if err == nil {
@@ -55,7 +56,8 @@ func Safe(err error) string {
 	if errors.As(err, &urlErr) {
 		msg = strings.ReplaceAll(msg, strconv.Quote(urlErr.URL), strconv.Quote(bareURL(urlErr.URL)))
 	}
-	return msg
+	// One line, so a value in the text cannot forge a log entry (CWE-117).
+	return strings.ReplaceAll(strings.ReplaceAll(msg, "\r", ""), "\n", "")
 }
 
 // JSON describes a decode failure by kind and field or offset, never by value.
