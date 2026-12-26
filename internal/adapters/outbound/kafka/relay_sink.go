@@ -6,8 +6,12 @@ import (
 	"strconv"
 	"time"
 
-	kafkago "github.com/segmentio/kafka-go"
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 
+	kafkago "github.com/segmentio/kafka-go"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/dock-scheduling/internal/application/outbox"
 )
 
@@ -79,7 +83,7 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...outbox.Message) error {
 	if err != nil {
 		return err
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	if err := s.publish(ctx, out); err != nil {
 		return fmt.Errorf("kafka relay sink: write %d message(s): %w", len(out), err)
 	}
 	return nil
@@ -118,6 +122,8 @@ func (s *RelaySink) Handle(ctx context.Context, row outbox.Row) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	// The publish continues the trace of the write that enqueued the row.
+	ctx = kafkaspan.Restore(ctx, row.Trace)
 	msgs, err := Encode(row.Fact)
 	if err != nil {
 		return s.deadLetter(ctx, row, err)
@@ -139,7 +145,7 @@ func (s *RelaySink) Handle(ctx context.Context, row outbox.Row) error {
 	if err != nil {
 		return err
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	if err := s.publish(ctx, out); err != nil {
 		return fmt.Errorf("kafka relay sink: write row %d (%s): %w", row.ID, row.Fact.Event, err)
 	}
 	return nil
@@ -164,7 +170,7 @@ func (s *RelaySink) deadLetter(ctx context.Context, row outbox.Row, cause error)
 		DataSchema: "",
 		Headers: []outbox.Header{
 			{Key: "content-type", Value: "application/json"},
-			{Key: "x-dlq-error", Value: cause.Error()},
+			{Key: "x-dlq-error", Value: errdesc.Safe(cause)},
 			{Key: "x-dlq-outbox-row", Value: strconv.FormatInt(row.ID, 10)},
 			{Key: "x-dlq-aggregate", Value: row.Fact.AggregateID},
 			{Key: "x-dlq-failed-at", Value: time.Now().UTC().Format(time.RFC3339)},
@@ -174,10 +180,26 @@ func (s *RelaySink) deadLetter(ctx context.Context, row outbox.Row, cause error)
 	if err != nil {
 		return err
 	}
-	if err := s.writer.WriteMessages(ctx, out...); err != nil {
+	if err := s.publish(ctx, out); err != nil {
 		return fmt.Errorf("kafka relay sink: dead-letter row %d: %w", row.ID, err)
 	}
 	return nil
+}
+
+// publish writes msgs under one producer span each.
+func (s *RelaySink) publish(ctx context.Context, msgs []kafkago.Message) error {
+	spans := make([]trace.Span, len(msgs))
+	for i := range msgs {
+		spans[i] = kafkaspan.Produce(ctx, msgs[i].Topic, &msgs[i])
+	}
+	err := s.writer.WriteMessages(ctx, msgs...)
+	for _, span := range spans {
+		if err != nil {
+			kafkaspan.Fail(span, err)
+		}
+		span.End()
+	}
+	return err
 }
 
 // Close releases the underlying Kafka writer.

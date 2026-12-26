@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/claudioed/dock-scheduling/internal/adapters/kafka/kafkaspan"
 	"github.com/claudioed/dock-scheduling/internal/application/outbox"
 )
 
@@ -122,6 +123,15 @@ func (r *Relay) RelayOnce(ctx context.Context) (int, error) {
 	return n, err
 }
 
+// traced joins a failure log line to the trace of the row that failed.
+func traced(ctx context.Context, err error) context.Context {
+	var sf *outbox.SendFailureError
+	if errors.As(err, &sf) {
+		return kafkaspan.Restore(ctx, sf.Row.Trace)
+	}
+	return ctx
+}
+
 // logAttemptCap logs the row whose failure has just reached the cap: from the
 // next pass on it is excluded from claims and stays in the outbox until an
 // operator re-arms it (UPDATE outbox SET attempts = 0, next_attempt_at = now()
@@ -131,7 +141,7 @@ func (r *Relay) logAttemptCap(ctx context.Context, err error) {
 	if r.maxAttempts == 0 || !errors.As(err, &sf) || sf.Attempts < r.maxAttempts {
 		return
 	}
-	r.logger.ErrorContext(ctx, AttemptCapReachedMsg,
+	r.logger.ErrorContext(traced(ctx, err), AttemptCapReachedMsg,
 		"outbox_id", sf.RowID, "event_type", sanitizeLog(sf.Row.Fact.Entity+"."+sf.Row.Fact.Event),
 		"key", sanitizeLog(sf.Row.Fact.AggregateID), "attempts", sf.Attempts,
 		"max_attempts", r.maxAttempts, "error", sanitizeErr(sf.Err))
@@ -150,7 +160,7 @@ func (r *Relay) Run(ctx context.Context) error {
 		}
 		n, err := r.RelayOnce(ctx)
 		if err != nil && !errors.Is(err, context.Canceled) {
-			r.logger.ErrorContext(ctx, "outbox relay pass failed", "error", sanitizeErr(err))
+			r.logger.ErrorContext(traced(ctx, err), "outbox relay pass failed", "error", sanitizeErr(err))
 		}
 		if n == r.batchSize && err == nil {
 			continue

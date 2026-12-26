@@ -1,9 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+
+	"github.com/claudioed/dock-scheduling/internal/application/errdesc"
 
 	"github.com/claudioed/dock-scheduling/internal/application/ports"
 	"github.com/claudioed/dock-scheduling/internal/application/usecases"
@@ -131,7 +134,7 @@ func classify(err error) (slug, detail string, ok bool) {
 // sees. Typed errors are prefixed with their REST slug and keep their message;
 // anything else is logged and reported generically so infrastructure details
 // (DSNs, SQL) never reach the model.
-func mapError(err error) error {
+func mapError(ctx context.Context, err error) error {
 	var replayed *usecases.ReplayedFailure
 	if errors.As(err, &replayed) {
 		return toolError(replayed.Slug, replayed.Detail)
@@ -139,6 +142,6 @@ func mapError(err error) error {
 	if slug, ok := slugFor(err); ok {
 		return toolError(slug, err.Error())
 	}
-	slog.Error("mcp tool failed with an unexpected error", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "mcp tool failed with an unexpected error", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return toolError("internal-error", "an unexpected internal error occurred")
 }

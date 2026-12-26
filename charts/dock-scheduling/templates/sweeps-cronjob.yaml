@@ -68,6 +68,16 @@ spec:
               command:
                 - /app/sweep
               env:
+                - name: ENVIRONMENT
+                  value: {{ $root.Values.environment | quote }}
+                - name: SERVICE_VERSION
+                  value: {{ $root.Values.image.tag | default $root.Chart.AppVersion | quote }}
+                {{- if $root.Values.otel.enabled }}
+                - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                  value: {{ $root.Values.otel.endpoint | quote }}
+                - name: OTEL_SERVICE_NAME
+                  value: {{ printf "%s-sweep" $root.Values.otel.serviceName | quote }}
+                {{- end }}
                 - name: SWEEP_URL
                   value: {{ printf "http://%s:%v/no-show-sweeps" (include "dock-scheduling.fullname" $root) $root.Values.service.port | quote }}
                 - name: SWEEP_REQUEST_TIMEOUT

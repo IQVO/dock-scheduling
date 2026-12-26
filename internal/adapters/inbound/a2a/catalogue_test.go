@@ -1,6 +1,7 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -142,13 +143,13 @@ func TestClassifyStoresFinalAndReleasesRetryable(t *testing.T) {
 }
 
 func TestProblemFromErrorMapsStatusAndHidesInfrastructure(t *testing.T) {
-	if p := problemFromError(dockappointment.ErrDoorDoubleBooked); p.Status != 409 || !strings.HasSuffix(p.Type, "/door-double-booked") {
+	if p := problemFromError(context.Background(), dockappointment.ErrDoorDoubleBooked); p.Status != 409 || !strings.HasSuffix(p.Type, "/door-double-booked") {
 		t.Errorf("double booking = %+v", p)
 	}
-	if p := problemFromError(&usecases.ReplayedFailure{Slug: "unknown-asn", Detail: "x"}); p.Status != 422 || p.Detail != "x" {
+	if p := problemFromError(context.Background(), &usecases.ReplayedFailure{Slug: "unknown-asn", Detail: "x"}); p.Status != 422 || p.Detail != "x" {
 		t.Errorf("a replayed refusal keeps its slug, status and detail, got %+v", p)
 	}
-	p := problemFromError(errors.New("pq: password authentication failed for user dock"))
+	p := problemFromError(context.Background(), errors.New("pq: password authentication failed for user dock"))
 	if p.Status != 500 || strings.Contains(p.Detail, "pq:") || strings.Contains(p.Detail, "password") {
 		t.Errorf("an untyped error must answer a generic 500, got %+v", p)
 	}

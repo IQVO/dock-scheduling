@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -110,15 +111,15 @@ func TestSlugsAreUnique(t *testing.T) {
 }
 
 func TestMapErrorNeverEchoesInfrastructureDetail(t *testing.T) {
-	err := mapError(errors.New(`pq: password authentication failed for user "dock" (postgres://dock:secret@db:5432/dock)`))
+	err := mapError(context.Background(), errors.New(`pq: password authentication failed for user "dock" (postgres://dock:secret@db:5432/dock)`))
 	if got := err.Error(); got != "internal-error: an unexpected internal error occurred" {
 		t.Fatalf("message = %q", got)
 	}
-	typed := mapError(fmt.Errorf("%w: on appt-1", dockappointment.ErrAsnAlreadyScheduled))
+	typed := mapError(context.Background(), fmt.Errorf("%w: on appt-1", dockappointment.ErrAsnAlreadyScheduled))
 	if !strings.HasPrefix(typed.Error(), "asn-already-scheduled: ") || !strings.Contains(typed.Error(), "appt-1") {
 		t.Fatalf("typed message = %q", typed)
 	}
-	replayed := mapError(&usecases.ReplayedFailure{Slug: "door-unavailable", Detail: "closed"})
+	replayed := mapError(context.Background(), &usecases.ReplayedFailure{Slug: "door-unavailable", Detail: "closed"})
 	if replayed.Error() != "door-unavailable: closed" {
 		t.Fatalf("replayed message = %q", replayed)
 	}

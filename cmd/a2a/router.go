@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	"github.com/claudioed/dock-scheduling/internal/adapters/httpobs"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
@@ -32,7 +34,7 @@ import (
 // No auth middleware is ever added here (TestNoAuthMiddlewareReintroduced).
 func newRouter(a2aHandler http.Handler, card *a2a.AgentCard, readiness *inboundhttp.Readiness, metrics *telemetry.Metrics) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.Recoverer)
+	httpobs.UseObservability(r, r, telemetry.ServiceName("dock-scheduling-a2a", nil), slog.Default())
 	if metrics != nil {
 		r.Use(observe(metrics.ObserveHTTP))
 	}

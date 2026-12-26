@@ -38,6 +38,7 @@ func (s *Service) CancelAppointment(ctx context.Context, cmd CancelCommand) (vie
 		out = toView(a)
 		return s.saveAndPublish(ctx, a, loaded, events)
 	})
+	s.countCommand(ctx, ActionCancelled, err)
 	return out, err
 }
 

@@ -5,6 +5,9 @@
 // every fact, the dead-letter topic for rows that can never publish. Delivery
 // is at-least-once (the CloudEvents id is persisted at enqueue time).
 //
+// Logs honour LOG_LEVEL; OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME,
+// SERVICE_VERSION and ENVIRONMENT configure telemetry (ADR 0019).
+//
 // It serves only GET /healthz (ADMIN_ADDR, default :8094) and does not run migrations: the schema belongs to the
 // API's boot. It is real wiring only (pgx + kafka-go); in-memory doubles are
 // test-only.
@@ -23,6 +26,8 @@ import (
 	outboundkafka "github.com/claudioed/dock-scheduling/internal/adapters/outbound/kafka"
 	outboxrelay "github.com/claudioed/dock-scheduling/internal/adapters/outbound/outbox"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/postgres"
+	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/dock-scheduling/internal/config"
 )
 
 const (
@@ -39,7 +44,8 @@ func main() { os.Exit(realMain()) }
 
 // realMain is main with a return code, so the deferred signal stop runs before the exit.
 func realMain() int {
-	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	logger := newLogger(os.Getenv(config.EnvLogLevel))
+	slog.SetDefault(logger)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx, os.Getenv, logger); err != nil {
@@ -56,6 +62,8 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	if err != nil {
 		return err
 	}
+	// Before the pool; deferred first, so it flushes last.
+	defer telemetry.Start(ctx, "dock-scheduling-relay", getenv, logger)()
 	pool, err := postgres.NewPool(ctx, cfg.databaseURL)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", postgres.EnvDatabaseURL, err)

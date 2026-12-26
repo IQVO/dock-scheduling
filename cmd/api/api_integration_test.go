@@ -184,8 +184,10 @@ func assertEnvelope(t *testing.T, msg kafkatest.Message, wantKey string, want ma
 	if msg.Key != wantKey {
 		t.Errorf("%s: key = %q, want %q", name, msg.Key, wantKey)
 	}
-	if len(msg.Headers) != 1 || msg.Headers["content-type"] != cloudevents.MediaType {
-		t.Errorf("%s: headers = %v, want exactly the content-type %q", name, msg.Headers, cloudevents.MediaType)
+	// content-type is the CloudEvents header; traceparent carries the trace of the
+	// REST write that raised the fact (ADR 0019).
+	if len(msg.Headers) != 2 || msg.Headers["content-type"] != cloudevents.MediaType || msg.Headers["traceparent"] == "" {
+		t.Errorf("%s: headers = %v, want the content-type %q and a traceparent", name, msg.Headers, cloudevents.MediaType)
 	}
 	if _, err := cloudevents.Decode(msg.Value); err != nil {
 		t.Fatalf("%s: not a valid CloudEvent: %v\n%s", name, err, msg.Value)

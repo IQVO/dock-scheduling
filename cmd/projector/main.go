@@ -19,6 +19,7 @@
 //	ADMIN_ADDR                /healthz and /readyz listen address (default :8091)
 //	SHUTDOWN_DRAIN_DELAY      wait after flipping /readyz before closing (default 5s)
 //	LOG_LEVEL                 debug|info|warn|error (default info)
+//	OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME, SERVICE_VERSION, ENVIRONMENT  telemetry (ADR 0019)
 //
 // /readyz is 200 only while the analytical database answers a ping AND a Kafka
 // broker answers a topic-less metadata request. The process exits non-zero when
@@ -45,6 +46,7 @@ import (
 	inboundkafka "github.com/claudioed/dock-scheduling/internal/adapters/inbound/kafka"
 	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/analyticsstore"
 	outboundkafka "github.com/claudioed/dock-scheduling/internal/adapters/outbound/kafka"
+	"github.com/claudioed/dock-scheduling/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/dock-scheduling/internal/bootretry"
 	"github.com/claudioed/dock-scheduling/internal/config"
 )
@@ -120,6 +122,8 @@ func run(ctx context.Context, getenv func(string) string, onListen func(addr str
 	}
 	logger := newLogger(cfg.logLevel)
 	slog.SetDefault(logger)
+	// Before any pool or client is built; deferred first, so it flushes last.
+	defer telemetry.Start(ctx, "dock-scheduling-projector", getenv, logger)()
 
 	pool, err := openAnalyticsPool(ctx, logger, cfg.analyticsURL)
 	if err != nil {
@@ -268,5 +272,5 @@ func newLogger(level string) *slog.Logger {
 	default:
 		lvl = slog.LevelInfo
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
+	return slog.New(telemetry.WithTraceContext(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})))
 }

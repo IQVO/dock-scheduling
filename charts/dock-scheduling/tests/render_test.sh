@@ -230,4 +230,16 @@ if grep -qE 'name: [A-Z_]+_MODE' <<<"$render_all"; then fail "no *_MODE env var 
 helm template "$release" "$chart_dir" -f "$chart_dir/ci/default-values.yaml" >/dev/null || fail "ci/default-values.yaml no longer renders"
 helm template "$release" "$chart_dir" -f "$chart_dir/ci/all-components-values.yaml" >/dev/null || fail "ci/all-components-values.yaml no longer renders"
 
+# --- observability standard v2 (ADR 0019): every component gets the telemetry env
+obs=("${everything[@]}" --set environment=obs-test --set image.tag=9.9.9)
+for component in deployment:dock-scheduling mcp-deployment:dock-scheduling-mcp a2a-deployment:dock-scheduling-a2a \
+  projector-deployment:dock-scheduling-projector reports-deployment:dock-scheduling-reports \
+  relay-deployment:dock-scheduling-relay sweeps-cronjob:dock-scheduling-sweep; do
+  rendered="$(render "${obs[@]}" --show-only "templates/${component%%:*}.yaml")"
+  for kv in "OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector.observability.svc.cluster.local:4317" \
+    "OTEL_SERVICE_NAME=${component##*:}" "SERVICE_VERSION=9.9.9" "ENVIRONMENT=obs-test"; do
+    [[ "$(env_value "$rendered" "${kv%%=*}" || true)" == "${kv#*=}" ]] || fail "${component%%:*}: expected $kv"
+  done
+done
+
 echo "PASS: dock-scheduling chart render assertions"

@@ -116,7 +116,7 @@ func fold(ctx context.Context, tx pgx.Tx, e adherence.Event) error {
 	case adherence.NoShow:
 		_, err = tx.Exec(ctx, sqlNoShow, e.AppointmentID, e.SiteID, text(e.CarrierSCAC), instant(e.WindowEnd), e.At)
 	default:
-		err = fmt.Errorf("%w: unknown kind %q", adherence.ErrInvalidEvent, e.Kind)
+		err = fmt.Errorf("%w: unknown kind", adherence.ErrInvalidEvent)
 	}
 	return err
 }

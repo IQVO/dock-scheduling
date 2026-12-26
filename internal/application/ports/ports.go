@@ -181,6 +181,9 @@ type Metrics interface {
 	IgnoredFact(reason string)
 	// ImplicitArrival counts a door release applied to a BOOKED appointment.
 	ImplicitArrival()
+	// AppointmentCommand counts one appointment command (action booked,
+	// rescheduled or cancelled) by outcome and bounded reason.
+	AppointmentCommand(ctx context.Context, action, outcome, reason string)
 }
 
 // PlanIDGen mints reschedule plan ids (`plan-<uuid>`). It is its own port so

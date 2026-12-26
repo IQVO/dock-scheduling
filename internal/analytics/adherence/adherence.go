@@ -88,7 +88,7 @@ func (e Event) Validate() error {
 	}
 	switch {
 	case !knownKind(e.Kind):
-		return fmt.Errorf("%w: unknown kind %q", ErrInvalidEvent, e.Kind)
+		return fmt.Errorf("%w: unknown kind", ErrInvalidEvent)
 	case strings.TrimSpace(e.EventID) == "":
 		return fail("no event id")
 	case e.At.IsZero():
@@ -114,7 +114,7 @@ func (e Event) validateKind(fail func(string, ...any) error) error {
 		}
 	case CheckedIn:
 		if !e.ArrivalStatus.Valid() {
-			return fail("arrival_status %q is not EARLY, ON_TIME or LATE", e.ArrivalStatus)
+			return fail("arrival_status is not EARLY, ON_TIME or LATE")
 		}
 		if e.CheckedInAt.IsZero() {
 			return fail("no checked_in_at")
