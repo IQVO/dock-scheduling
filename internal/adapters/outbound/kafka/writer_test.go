@@ -20,6 +20,9 @@ func TestNewWriterSettings(t *testing.T) {
 	if !w.AllowAutoTopicCreation {
 		t.Fatal("AllowAutoTopicCreation must be on")
 	}
+	if w.BatchSize != 1 {
+		t.Fatalf("batch size = %d, want 1: a one-message write must not wait for the batch to fill", w.BatchSize)
+	}
 	if got := w.Addr.String(); got != "a:9092,b:9092" {
 		t.Fatalf("addr = %q", got)
 	}

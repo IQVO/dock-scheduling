@@ -13,12 +13,17 @@ import (
 // balancer is Hash, so every event of one aggregate lands on one partition in
 // order (the aggregate id is the message key). AllowAutoTopicCreation matches
 // the broker, which creates business topics on first write.
+//
+// BatchSize is 1 because the relay writes one row per WriteMessages call, so it
+// can stop at the first failure. A larger batch never fills, and each call then
+// waits out BatchTimeout (kafka-go's default is 1s: one event per second).
 func NewWriter(brokers string) *kafkago.Writer {
 	return &kafkago.Writer{
 		Addr:                   kafkago.TCP(splitBrokers(brokers)...),
 		RequiredAcks:           kafkago.RequireAll,
 		Balancer:               &kafkago.Hash{},
 		AllowAutoTopicCreation: true,
+		BatchSize:              1,
 	}
 }
 
