@@ -25,8 +25,8 @@ type Writer interface {
 // Writer has NO fixed Topic — kafka-go requires exactly one of Writer.Topic
 // and Message.Topic, and each message names its own (the
 // topic-not-set-twice rule, TestKafkaWriterTopicNotSetTwice). Settings are
-// the ones of NewWriter: acks=all, the Hash balancer on the key and a short
-// BatchTimeout. Constructing it never dials.
+// the ones of NewWriter: acks=all, the Hash balancer on the key and a batch
+// size of 1. Constructing it never dials.
 //
 // EventsTopic and DeadLetterTopic default to TopicEvents and DeadLetterTopic;
 // AnalyticsTopic defaults to TopicAnalytics (the twin of every encoded fact,
